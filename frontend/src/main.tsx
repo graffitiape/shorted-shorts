@@ -8,7 +8,9 @@ import "./index.css"
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false },
+    // The API runs on loopback and remains available when the browser is offline.
+    queries: { retry: 1, refetchOnWindowFocus: false, networkMode: "always" },
+    mutations: { networkMode: "always" },
   },
 })
 

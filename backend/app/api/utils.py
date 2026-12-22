@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 
 from fastapi import HTTPException
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
 
-from app.models import Video
+from app.models import Clip, InstagramDraft, Video
 from app.schemas.api import VideoOut
 from app.settings import Settings
 
@@ -46,3 +48,13 @@ def validate_clip_range(start_ms: int, end_ms: int, video: Video, settings: Sett
     if video.duration_seconds and end_ms > video.duration_seconds * 1000 + 500:
         raise api_error(422, "clip_out_of_bounds", "Clip end exceeds the source video duration.")
 
+
+def guard_instagram_deletion(db: Session, *criteria) -> None:
+    db.execute(text("BEGIN IMMEDIATE"))
+    locked = db.scalar(
+        select(InstagramDraft.clip_id).join(Clip).where(
+            *criteria, InstagramDraft.status.in_(("queued", "submitting", "unknown"))
+        ).limit(1)
+    )
+    if locked:
+        raise api_error(409, "instagram_active", "Resolve the Instagram publishing status in Drafts before deleting.")

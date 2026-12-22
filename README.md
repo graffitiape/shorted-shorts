@@ -1,20 +1,22 @@
 # Media Hub
 
-Media Hub is a complete, localhost-only workflow for turning long-form YouTube videos that you own or have permission to use into vertical social-media clips. It retrieves captions or transcribes locally, asks your ChatGPT-authenticated local Codex installation to identify faithful excerpts, keeps a human review step, and renders branded MP4 files with FFmpeg.
+Media Hub is a complete, localhost-only workflow for turning long-form YouTube videos that you own or have permission to use into vertical social-media clips. It retrieves captions or transcribes locally, asks your selected CLI (Codex or Claude Code) to identify faithful excerpts, keeps a human review step, and renders branded MP4 files with FFmpeg.
 
-It does not use `OPENAI_API_KEY`, cloud hosting, a hosted database, Redis, Docker, or third-party SaaS infrastructure beyond public/unlisted YouTube access and your existing Codex login. The server binds to `127.0.0.1` by default.
+It does not use `OPENAI_API_KEY`, cloud hosting, a hosted database, Redis, Docker, or a paid publishing service. Instagram publishing is optional and uses Meta’s API directly. The server binds to `127.0.0.1` by default.
 
 ## What it includes
 
 - React, TypeScript, Vite, Tailwind CSS, shadcn-style Radix components, React Router, and TanStack Query
 - FastAPI, Pydantic, SQLAlchemy 2, Alembic, and SQLite in WAL mode
 - Durable SQLite job queue with atomic claims, heartbeats, and stale-job recovery
-- Strict YouTube-only URL validation and yt-dlp metadata/media access
+- YouTube-only video imports with yt-dlp metadata/media access
+- Editable Demokracia Sot! posts from prompts, public articles, video excerpts and finished clips
 - Manual YouTube captions, then automatic captions, then CPU-compatible faster-whisper fallback
-- Official `openai-codex` Python SDK using the locally installed, ChatGPT-authenticated Codex CLI
+- Switch between the Codex SDK and Claude Code CLI in Settings
 - Validated structured AI results, one correction retry, adaptive transcript chunking, and a mock provider for tests
 - Human-editable candidates and manual transcript boundary selection
 - 1080 × 1920 H.264/AAC MP4 rendering, fit-with-blur and center-crop framing, ASS subtitles, and logo overlay
+- Local Instagram Reel drafts with editable captions, video preview, and optional publishing after confirmation
 - Local clip library, browser preview/download, cache cleanup, storage health, rotating structured logs, and ZIP backups
 
 Media Hub is deliberately limited to faithful extraction, summarization, organization, and repackaging of source material. It does not implement voter profiling, demographic targeting, personalized persuasion, audience manipulation, or persuasion scoring.
@@ -24,8 +26,10 @@ Media Hub is deliberately limited to faithful extraction, summarization, organiz
 - Python 3.12 or newer
 - Node.js 22 or newer
 - FFmpeg with `libx264` and `libass`
-- Codex CLI, authenticated with your ChatGPT account
+- A signed-in Codex CLI or [Claude Code CLI](https://code.claude.com/docs/en/quickstart) for AI features
 - Internet access to YouTube while importing or downloading a source
+
+The platform examples use Codex. For Claude, install Claude Code and run `claude auth login`, then skip the Codex commands.
 
 ### macOS
 
@@ -39,7 +43,7 @@ codex login
 
 ### Ubuntu/Debian
 
-Use a current Python/Node source appropriate for your distribution, then install FFmpeg and Codex:
+Use a current Python/Node source appropriate for your distribution, then install FFmpeg and your chosen CLI. For example:
 
 ```bash
 sudo apt update
@@ -50,7 +54,7 @@ codex login
 
 ### Windows
 
-Install Python 3.12+, Node.js 22+, FFmpeg, and Codex. Ensure `py`, `node`, `npm`, `ffmpeg`, and `codex` are available in PowerShell:
+Install Python 3.12+, Node.js 22+, FFmpeg and your chosen CLI. Make sure these are available in PowerShell. For Codex, run the following commands.
 
 ```powershell
 npm install -g @openai/codex
@@ -99,27 +103,15 @@ On Windows, close the API server window; `stop.ps1` also stops a recorded worker
 .\scripts\stop.ps1
 ```
 
-## Codex authentication and AI routing
+## AI provider and authentication
 
-Authentication remains entirely owned by the official local Codex installation:
+Open **Settings → AI provider** to select **Codex** or **Claude CLI**. Your selection applies to new requests and video analysis jobs without restarting the app. The choice is stored beside the database in `mediahub.ai-provider` and takes precedence over the initial `AI_PROVIDER` value. Mock mode always stays offline. Changing provider does not rewrite existing posts or switch a running request.
 
-```bash
-codex login
-codex login status
-```
+Sign in through the corresponding CLI in Terminal. Media Hub uses the CLI's own authentication and stores no AI credentials. For Codex use `codex login` and `codex login status`. For Claude use `claude auth login` and `claude auth status`. Selecting a provider checks sign-in locally. **Check connection** sends a small structured test request.
 
-Media Hub does not copy browser cookies, OAuth tokens, ChatGPT credentials, or Codex secrets into SQLite or the repository. `GET /api/v1/ai/status` uses `codex login status`, which does not consume model quota. The **Check Codex** button performs one very small structured request.
+The selected provider receives the relevant prompt and source text, including transcript excerpts or article text. Both providers use a temporary working directory, shared editorial prompts and Pydantic validation with one correction retry. Codex uses a read-only ephemeral SDK thread. Claude runs in [print mode](https://code.claude.com/docs/en/headless) with prompts on stdin, no built-in tools, no external MCP servers, hooks disabled and session persistence off. A failed request never triggers a switch to the other provider.
 
-Runtime analysis uses the official `openai-codex` Python SDK and explicitly selects the `codex` executable found on your path. Every request runs as an ephemeral thread in a new isolated temporary directory with read-only sandboxing, network disabled by that sandbox preset, and all approvals denied. The repository is not the Codex working directory. Prompts only contain timestamped text, and every response must match a Pydantic-generated JSON schema. Invalid structured output gets one correction retry and is otherwise discarded. The transcript remains available for manual clipping if analysis fails.
-
-Configuration defaults to:
-
-```env
-AI_PROVIDER=codex
-CODEX_MODEL=
-```
-
-An empty `CODEX_MODEL` uses your Codex installation's normal/default model behavior. Tests set `AI_PROVIDER=mock` and do not use Codex allowance.
+`AI_PROVIDER` defaults to `codex`. Set it to `claude` for a Claude-first installation or `mock` for offline tests. Leave `CODEX_MODEL` and `CLAUDE_MODEL` empty for CLI defaults or set a model supported by that CLI.
 
 ## Workflow
 
@@ -127,13 +119,75 @@ An empty `CODEX_MODEL` uses your Codex installation's normal/default model behav
 2. Confirm that you own the video or have permission to process and republish it.
 3. Media Hub retrieves metadata before downloading full media and rejects sources longer than the configured limit.
 4. It tries manual captions, automatic captions, and then local Whisper.
-5. The worker stores a normalized timestamped transcript and queues Codex analysis.
+5. The worker stores a normalized timestamped transcript and queues analysis with the selected provider.
 6. Review suggested clips or search the transcript and create a manual candidate. Check the first and last subtitle lines to select a continuous spoken excerpt; all lines between them are included. Uncheck an edge to trim, or use a line’s Start / End buttons. Use **Trim by subtitles** on a suggestion to adjust it the same way. Selection stays in sync with editable timestamps and the selected-speech preview; searching never drops selected lines.
 7. Click **Render clip** to open **Review & render clip**. Select subtitle lines or edit the start/end times, correct mistakes directly in each included subtitle, and review the live subtitle preview. Choose the title, caption, framing, subtitles, and logo, then click **Start rendering**. Opening the popup does not queue a render; Cancel discards the popup changes.
 8. Preview, download, or open the finished MP4 from **Clips**.
-9. Delete a source from its library card or detail page when it is no longer needed. The confirmation removes its transcript, suggestions, generated clips, queued work, and local media artifacts.
+9. Choose **Open post** on a finished clip to review its editable branded post.
+10. Delete a source from its library card or detail page when it is no longer needed. The confirmation removes its transcript, suggestions, generated clips, queued work, and local media artifacts.
 
 Subtitles use the source transcript with any corrections you make in the render popup. Corrections are stored with that clip and used by FFmpeg; they do not overwrite the original transcript or affect other clips. AI-written titles and captions are never substituted into spoken subtitles. Changing the selected range keeps text edits in the popup, but only corrections inside the final range are submitted.
+
+## Branded posts
+
+Every finished short gets an editable 4:5 draft in **Posts**. Existing shorts are added when the worker starts. The draft uses the title, caption, channel, current date and a frame from the short. This step runs locally without AI or publishing. A deleted draft stays deleted. **Open post** on a clip opens its linked draft. Use **Posts → Clip** to make another version.
+
+Click the play button on a short to preview its audio and video inside the same cover layout as an article. Click its headline to edit. For fit/blur clips the post uses the central landscape area, so subtitles or logos in the outer padding can fall outside the post. The original vertical MP4 stays in **Clips**.
+
+Open **Posts** to start another draft or choose **Create post** on a library video.
+
+1. Paste one public HTTP(S) article URL into **Prompt or article**, optionally followed by a writing request. You can also enter an idea or paste the article text. For example, try “Summarize the story in Albanian with a short headline and two paragraphs.” If a page requires a login, JavaScript or a subscription, remove the URL and paste text you may use. The app tries to import the page’s lead image.
+2. For a video, choose a suggested excerpt or enter start and end seconds. A finished clip uses its saved range, subtitle corrections and rendered MP4. **Generate post** sends the prompt and extracted text to your configured AI provider. **Write manually** skips AI. Reading a URL and downloading missing source footage still require a connection.
+3. Edit the headline, caption, credit and date. Use **Dark** or **Light** for the matching Demokracia Sot! logo. Pick the cover frame in seconds from the start of your excerpt or upload a JPEG, PNG or WebP up to 8 MB. Cover replacements save immediately. **Save changes** stores the other edits in SQLite.
+4. Check the facts, attribution, crop and image permissions. Choose **Download JPG** and **Copy caption**. For video posts, **Render MP4** builds a playable download with the headline, logo and original excerpt audio. It uses the moving footage even when the JPG has a different cover. Keep the editor open during rendering.
+
+### Edit an existing post with a prompt
+
+Open a saved post under **Posts** and use **Edit with a prompt**. Choose the entire post, the current page’s text, or only the shared caption. For example, ask “Shorten the paragraph on page 2 and keep the names unchanged.” **Suggest edits** uses the current text, including unsaved edits.
+
+To expand a post, choose **Entire post** and ask “Add 4 other pages with text from the article.” Or choose **Add pages** and select a count with optional writing instructions. For new pages, Media Hub reads the saved public article again or retrieves the selected transcript excerpt. Prompt-only posts use the current draft and instructions. Check the proposed pages, deselect any you want to skip, then click **Add pages** and **Save changes**. New pages inherit the cover background and contain only body text. The limit is 20 pages total.
+
+Review the original and proposed wording, uncheck any changes you want to skip and select **Apply**. You can **Undo prompt edit** immediately, edit further or select **Save changes** to update the existing draft. Existing page order, images, crops, credits, dates and layout stay intact. As with manual changes, choosing an image or video frame also saves the current draft.
+
+### Carousel posts
+
+Choose **Pages** in the composer for a single post or a carousel with 2–20 pages. Generation uses the same source for the cover and follow-up pages. **Add page** or **Duplicate** also turns an existing single-page draft into a carousel. Page 1 is the branded cover with the headline, optional body, media, credit and date. Pages 2 onward show only the paragraph on a light or dark background. Select a page to edit its text. Existing assets remain available if a page moves back to the cover. Move pages with the arrows next to **Duplicate**. The first page becomes the cover. Navigate with the arrows below the preview or swipe the image on a touchscreen.
+
+Caption and format are shared. **Save changes** saves the full carousel. Choosing an image or a frame also saves current edits across all pages. **Download all pages** exports a ZIP with numbered JPGs in reading order and a UTF-8 caption file. For video sources, use **Render MP4** on the cover. The ZIP contains still images. The body font is DM Sans, bundled with its SIL Open Font License.
+
+Exports are 1080 pixels wide with square, 4:5 or 9:16 framing. The renderer uses the bundled Anton font and its SIL Open Font License in `backend/app/assets/posts`. Saved covers and copy survive removal of a source, but MP4 rendering needs the original video or clip. **Posts** exports files locally. The separate **Drafts** workflow publishes finished Reel clips.
+
+## Instagram Reels
+
+### Save a local draft
+
+The Drafts and Brand screens are hidden from navigation. Existing local drafts remain at `/drafts` and brand controls at `/brand`. Clip cards now lead to Posts. The draft references the local MP4 and copies the caption, falling back to the title. If there are no hashtags, Media Hub suggests up to three from the source topics or a short title. Edit the text and choose **Save changes** before switching drafts. Opening the same clip again returns its existing draft or publishing record. **Discard** keeps the video.
+
+Drafts need no Instagram account, network connection or subscription. They live in Media Hub’s SQLite database and appear in **Drafts** on this computer. Meta’s [publishing API](https://developers.facebook.com/documentation/instagram-platform/content-publishing) has no action for saving to Instagram’s in-app Drafts folder. Its temporary upload containers expire after 24 hours.
+
+### Connect one account for direct publishing
+
+#### Without a Facebook Page
+
+1. Use an Instagram Creator or Business account. In [Meta for Developers](https://developers.facebook.com/apps/), choose an app owned by a business portfolio. Under **Use cases → Manage messaging & content on Instagram → Customize**, open **API setup with Unified login**.
+2. Follow [Meta’s Unified Login guide](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started) to create an Instagram-compatible configuration. Include `instagram_basic` and `instagram_content_publish` and keep Meta’s required permissions. Meta lists an HTTPS redirect URL and webhook endpoint for the full login flow. This local app uses a manually generated token for your own account.
+3. In **Generate access tokens**, choose **Add account**. Accept the invitation on Instagram web under **Settings → Website permissions → Apps and websites → Tester Invites**. Return to the Unified Login dashboard, select **Generate token**, sign in and copy the system-user token.
+4. In Media Hub **Settings → Instagram Reels**, choose **Unified Login · No Facebook Page**. Enter your Instagram username, paste the token and click **Verify & connect**. Media Hub verifies your username against the accounts assigned to the token. If it fails, check the portfolio, Instagram access and token type. The separate Instagram Login user token uses a different API.
+
+#### With a Facebook Page
+
+1. Use an Instagram Business or Creator account linked to a Facebook Page you manage. Make sure you have permission to create Page content.
+2. In [Meta for Developers](https://developers.facebook.com/apps/), set up the [Instagram API with Facebook Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-facebook-login/get-started) and Facebook Login for Business. Use your app role and your own managed assets for development. Meta may require additional permissions for assets managed through Business Manager.
+3. In [Graph API Explorer](https://developers.facebook.com/tools/explorer/), select that app. Generate a user token with `pages_show_list`, `pages_read_engagement`, `instagram_basic` and `instagram_content_publish`. Grant access to the linked Page. Select **Get Page Access Token** for that Page. Alternatively query `GET /me/accounts?fields=name,access_token,instagram_business_account` with the user token and take the matching Page’s `access_token`.
+4. Open **Settings → Instagram Reels** on localhost, select **Facebook Page**, paste the **Page** token, and select **Verify & connect**. Confirm the displayed @username. Verification checks the linked account without posting. Meta checks publishing permissions when you submit. Replace expired tokens here.
+
+Keep the token private. The backend stores it unencrypted alongside the database (by default `data/mediahub.instagram.json`, owner-only permissions on Unix). Git and Media Hub ZIP backups exclude this file. **Disconnect** removes the local copy. Revoke the permission in Meta to invalidate access. Do not expose this single-user app on a public server.
+
+### Publish a reviewed draft
+
+Choose **Publish to Instagram**, verify the destination, then **Publish now**. Leave Media Hub and its worker running. The worker prepares a temporary MP4 with 128 kbps AAC audio, preserves the original, uploads directly to Meta, checks processing, then publishes the Reel. No publicly hosted video or tunnel is needed. Keep captions within 2,200 characters and check the [media requirements](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media).
+
+A failed preparation or upload leaves the draft editable. If the final result is uncertain, **Check status** queries the existing container without resending the post. The app blocks retries until Meta confirms failure or expiry. Published records are read-only. Deleting a source or clip removes its local drafts and publishing records. Existing Instagram posts remain live.
 
 ## Configuration
 
@@ -152,6 +206,7 @@ DATABASE_PATH=./data/mediahub.db
 MEDIA_ROOT=./media
 AI_PROVIDER=codex
 CODEX_MODEL=
+CLAUDE_MODEL=
 WHISPER_MODEL=small
 MAX_VIDEO_DURATION_MINUTES=90
 MAX_AI_CANDIDATES=8
@@ -207,7 +262,7 @@ npm run build
 
 ## Tests
 
-The standard suite is offline: YouTube, Codex, and internet access are mocked or avoided. It covers URL rules, duration validation, transcript normalization, subtitle shifting and ASS generation, candidate limits, durable jobs and stale recovery, mock AI, malformed structured results, branding overlay, FFmpeg output, and a mock end-to-end transcript-to-MP4 workflow.
+The standard suite is offline: YouTube, both AI providers, and internet access are mocked or avoided. It covers URL rules, duration validation, transcript normalization, subtitle shifting and ASS generation, candidate limits, durable jobs and stale recovery, mock AI, malformed structured results, branding overlay, FFmpeg output, and a mock end-to-end transcript-to-MP4 workflow.
 
 ```bash
 make test
@@ -220,11 +275,12 @@ cd frontend
 npm test
 ```
 
-Run the optional one-request authenticated Codex check only when intended:
+The following optional checks each send one small live request with the selected CLI account.
 
 ```bash
 cd backend
 RUN_CODEX_INTEGRATION_TESTS=1 .venv/bin/python -m pytest tests/test_codex_integration.py
+RUN_CLAUDE_INTEGRATION_TESTS=1 .venv/bin/python -m pytest tests/test_claude.py -k integration
 ```
 
 ## Local data and media
@@ -240,7 +296,7 @@ RUN_CODEX_INTEGRATION_TESTS=1 .venv/bin/python -m pytest tests/test_codex_integr
 
 The repository ignores real databases, transcripts, brand assets, source downloads, generated clips, logs, and backups.
 
-Change the organization name, logo, colors, subtitle size, and subtitle position under **Brand**. Uploaded PNG, JPG, and WEBP logos are validated and stored locally. Transparent PNG is supported. Logo overlay is optional per clip.
+Change the organization name, logo, colors, subtitle size, and subtitle position at `/brand`. Uploaded PNG, JPG, and WEBP logos are validated and stored locally. Transparent PNG is supported. Logo overlay is optional per clip.
 
 Use **Settings → Storage → Clear Temporary Cache** to remove temporary files and downloaded source cache. This never deletes finished clips. Source cache is also eligible for cleanup after `SOURCE_VIDEO_RETENTION_HOURS`; finished clips are never automatically deleted.
 
@@ -288,13 +344,14 @@ Disposable source cache is intentionally excluded.
 - Windows: ensure the FFmpeg `bin` directory is on `PATH`, then reopen PowerShell.
 - Failed renders preserve the candidate and transcript so you can retry after fixing FFmpeg.
 
-### Codex
+### AI connections
 
-- Run `codex --version` and `codex login status`.
+- For Claude, check `claude --version` and `claude auth status`, then run `claude auth login` if needed.
+- For Codex, run `codex --version` and `codex login status`.
 - If authentication is required, run `codex login` outside Media Hub.
 - Do not add `OPENAI_API_KEY`; Media Hub intentionally uses ChatGPT-authenticated local Codex.
 - If the CLI moved, ensure the same terminal that starts Media Hub can find `codex` on `PATH`.
-- A Codex failure never removes the transcript; use manual clip creation or retry analysis.
+- A provider failure leaves the transcript available for manual clipping or a retry.
 
 ### Database is locked or a job was interrupted
 
@@ -330,11 +387,12 @@ Browser on 127.0.0.1:8000
                        └── local worker
                             ├── yt-dlp
                             ├── faster-whisper
-                            ├── Codex SDK → local authenticated Codex
-                            └── FFmpeg + ASS + logo overlay
+                            ├── Codex SDK or Claude CLI
+                            ├── FFmpeg + ASS + logo overlay
+                       └── Instagram Reel publishing (optional)
 ```
 
-FastAPI requests only validate and persist work; yt-dlp, Whisper, Codex, and FFmpeg run in the worker. Browser refreshes do not lose progress because job and media state is stored in SQLite.
+FastAPI handles local data, connection verification, status checks and interactive post generation and rendering. The worker runs yt-dlp, Whisper, the chosen AI provider, FFmpeg and confirmed Instagram uploads. Browser refreshes do not lose progress because job and media state is stored in SQLite.
 
 ## Current MVP limitations
 
@@ -344,4 +402,4 @@ FastAPI requests only validate and persist work; yt-dlp, Whisper, Codex, and FFm
 - CPU Whisper can be slow
 - Center-based framing only; no face tracking or full timeline editor
 - Phrase/sentence subtitles, not word-by-word animation
-- No publishing, scheduling, analytics, user accounts, or cloud hosting
+- Publishing supports one connected Instagram professional account. No scheduling, analytics, user accounts, or cloud hosting.

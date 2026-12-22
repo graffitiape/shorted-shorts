@@ -69,8 +69,8 @@ export function DashboardPage() {
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1">
           <Card className="p-5">
             <div className="flex items-center justify-between"><p className="eyebrow">AI engine</p><Badge>{ai.data?.status ?? "checking"}</Badge></div>
-            <p className="mt-4 text-lg font-semibold">Codex</p>
-            <p className="mt-2 text-sm leading-6 text-slate-500">{ai.data?.message ?? "Checking your local Codex connection…"}</p>
+            <p className="mt-4 text-lg font-semibold">{ai.data ? { codex: "Codex", claude: "Claude CLI", mock: "Mock" }[ai.data.provider] : "AI provider"}</p>
+            <p className="mt-2 text-sm leading-6 text-slate-500">{ai.data?.message ?? "Checking your AI connection…"}</p>
             <Link to="/settings" className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-coral">Connection settings <ArrowRight className="size-3.5" /></Link>
           </Card>
           <Card className="p-5">

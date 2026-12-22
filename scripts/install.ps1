@@ -11,7 +11,7 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "Node.js 22 o
 node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 22 ? 0 : 1)"
 if ($LASTEXITCODE -ne 0) { throw "Node.js 22 or newer is required." }
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { throw "FFmpeg was not found. Install FFmpeg and restart Media Hub." }
-if (-not (Get-Command codex -ErrorAction SilentlyContinue)) { Write-Warning "Codex CLI was not found. Manual clipping will work, but AI analysis will be unavailable." }
+if (-not (Get-Command codex -ErrorAction SilentlyContinue) -and -not (Get-Command claude -ErrorAction SilentlyContinue)) { Write-Warning "Install Codex CLI or Claude Code for AI features. Manual clipping remains available." }
 
 if (-not (Test-Path "$ProjectRoot\backend\.venv")) { py -3.12 -m venv "$ProjectRoot\backend\.venv" }
 & "$ProjectRoot\backend\.venv\Scripts\python.exe" -m pip install --upgrade pip

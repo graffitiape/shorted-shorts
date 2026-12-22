@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import shutil
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.utils import api_error
 from app.ai import get_ai_provider
+from app.ai.claude_provider import claude_binary
+from app.ai.factory import ProviderName, save_provider
 from app.backup import create_backup
 from app.db.session import get_db
 from app.models import Clip, Job, Video
@@ -43,6 +46,7 @@ def system_status(db: Session = Depends(get_db)) -> SystemStatus:
         host=settings.host,
         ffmpeg_available=ffmpeg_available(),
         codex_available=shutil.which("codex") is not None,
+        claude_available=claude_binary() is not None,
         database_writable=is_writable(settings.database_path.parent),
         media_writable=is_writable(settings.media_root),
         videos=videos,
@@ -89,6 +93,24 @@ def open_media_folder() -> ActionResult:
 @router.post("/system/backup", response_model=BackupResult)
 def backup() -> BackupResult:
     return BackupResult(path=str(create_backup(settings)))
+
+
+class ProviderSelection(BaseModel):
+    provider: ProviderName
+
+
+@router.put("/ai/provider", response_model=AIStatus)
+async def select_provider(payload: ProviderSelection, request: Request) -> AIStatus:
+    if (not request.client or request.client.host not in {"127.0.0.1", "::1", "testclient"}
+            or request.headers.get("X-Media-Hub") != "settings"):
+        raise api_error(403, "local_only", "Change the provider in Media Hub Settings.")
+    if settings.ai_provider == "mock":
+        raise api_error(409, "mock_enabled", "Live providers are disabled in mock mode.")
+    try:
+        save_provider(settings, payload.provider)
+    except OSError as error:
+        raise api_error(500, "provider_save", "Could not save the AI provider locally.") from error
+    return await get_ai_provider(settings).health_check(perform_request=False)
 
 
 @router.get("/ai/status", response_model=AIStatus)

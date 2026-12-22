@@ -3,7 +3,7 @@ import { useState } from "react"
 
 import { Button } from "./Button"
 
-export function ConfirmDialog({ trigger, title, description, confirmLabel = "Delete", onConfirm }: { trigger: React.ReactNode; title: string; description: string; confirmLabel?: string; onConfirm: () => void | Promise<void> }) {
+export function ConfirmDialog({ trigger, title, description, confirmLabel = "Delete", variant = "danger", onConfirm }: { trigger: React.ReactNode; title: string; description: string; confirmLabel?: string; variant?: "primary" | "danger"; onConfirm: () => void | Promise<void> }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -15,7 +15,7 @@ export function ConfirmDialog({ trigger, title, description, confirmLabel = "Del
       await onConfirm()
       setOpen(false)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The item could not be deleted.")
+      setError(cause instanceof Error ? cause.message : "The action could not be completed.")
     } finally {
       setPending(false)
     }
@@ -32,7 +32,7 @@ export function ConfirmDialog({ trigger, title, description, confirmLabel = "Del
           {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
           <div className="mt-6 flex justify-end gap-2">
             <AlertDialog.Cancel asChild><Button variant="secondary" disabled={pending}>Cancel</Button></AlertDialog.Cancel>
-            <Button variant="danger" onClick={confirm} disabled={pending}>{pending ? "Deleting…" : confirmLabel}</Button>
+            <Button variant={variant} onClick={confirm} disabled={pending}>{pending ? "Working…" : confirmLabel}</Button>
           </div>
         </AlertDialog.Content>
       </AlertDialog.Portal>

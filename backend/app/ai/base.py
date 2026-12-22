@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.ai.post_edits import PostEditRequest, PostEdits
 from app.schemas.api import AIStatus
 
 
@@ -48,7 +49,42 @@ class VideoSummary(AIStructuredModel):
     topics: list[str]
 
 
+class PostCopy(AIStructuredModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    headline: str = Field(min_length=1, max_length=150)
+    caption: str = Field(min_length=1, max_length=2200)
+
+
+class AddedPage(AIStructuredModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    body: str = Field(min_length=1, max_length=420)
+
+
+class PageAdditions(AIStructuredModel):
+    pages: list[AddedPage] = Field(min_length=1, max_length=19)
+
+
+class EditSuggestions(PostEdits):
+    new_pages: list[AddedPage] = Field(default_factory=list, max_length=19)
+
+
+class CarouselCopy(PostCopy):
+    followups: list[AddedPage] = Field(min_length=1, max_length=19)
+
+
 class AIProvider(ABC):
+    @abstractmethod
+    async def extend_post(self, request: PostEditRequest, source: str, count: int) -> PageAdditions: ...
+
+    @abstractmethod
+    async def edit_post(self, request: PostEditRequest) -> PostEdits: ...
+
+    @abstractmethod
+    async def write_carousel(self, prompt: str, source: str, count: int) -> CarouselCopy: ...
+
+    @abstractmethod
+    async def write_post(self, prompt: str, source: str) -> PostCopy: ...
+
     @abstractmethod
     async def analyze_transcript(
         self,

@@ -18,6 +18,9 @@ def test_subtitle_edit_migration_for_new_and_existing_libraries(tmp_path, existi
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=backend, env=env, check=True, capture_output=True)
     with sqlite3.connect(database) as connection:
         assert "subtitle_edits_json" in {row[1] for row in connection.execute("PRAGMA table_info(clips)")}
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "20261127_0002"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "20261222_0006"
+        assert {row[1] for row in connection.execute("PRAGMA table_info(clip_posts)")} == {"post_id", "clip_id"}
+        assert "post_id" in {row[1] for row in connection.execute("PRAGMA table_info(post_images)")}
+        assert "image" in {row[1] for row in connection.execute("PRAGMA table_info(posts)")}
         if existing:
             assert connection.execute("SELECT title, subtitle_edits_json FROM clips WHERE id = 'old-clip'").fetchone() == ("Keep me", None)

@@ -20,6 +20,7 @@ export function DeleteVideoDialog({ video, trigger, onDeleted }: Props) {
       queryClient.removeQueries({ queryKey: ["transcript", video.id] })
       queryClient.removeQueries({ queryKey: ["candidates", video.id] })
       queryClient.invalidateQueries({ queryKey: ["clips"] })
+      queryClient.invalidateQueries({ queryKey: ["drafts"] })
       queryClient.invalidateQueries({ queryKey: ["system"] })
       queryClient.invalidateQueries({ queryKey: ["storage"] })
       onDeleted?.()
@@ -30,7 +31,7 @@ export function DeleteVideoDialog({ video, trigger, onDeleted }: Props) {
     <ConfirmDialog
       trigger={trigger}
       title="Delete this video?"
-      description={`“${video.title ?? "This video"}” and its transcript, clip suggestions, generated clips, and local media files will be permanently removed.`}
+      description={`“${video.title ?? "This video"}” and its transcript, clip suggestions, generated clips, local Instagram drafts, publishing history and media files will be permanently removed. Published Reels stay on Instagram.`}
       confirmLabel="Delete video"
       onConfirm={() => remove.mutateAsync()}
     />

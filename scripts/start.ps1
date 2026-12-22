@@ -6,7 +6,6 @@ if (-not (Test-Path $Python) -or -not (Test-Path "$ProjectRoot\frontend\dist\ind
   & "$PSScriptRoot\install.ps1"
 }
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { throw "FFmpeg was not found. Install FFmpeg and restart Media Hub." }
-if (-not (Get-Command codex -ErrorAction SilentlyContinue)) { Write-Warning "Codex CLI was not found. AI analysis will be unavailable." }
 
 Push-Location "$ProjectRoot\backend"
 & $Python -m app.preflight

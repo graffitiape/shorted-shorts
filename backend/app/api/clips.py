@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.utils import api_error
+from app.api.utils import api_error, guard_instagram_deletion
 from app.db.session import get_db
 from app.models import Clip
 from app.schemas.api import ActionResult, ClipOut
@@ -52,6 +52,7 @@ def open_clip_folder(clip_id: str, db: Session = Depends(get_db)) -> ActionResul
 
 @router.delete("/clips/{clip_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_clip(clip_id: str, db: Session = Depends(get_db)) -> Response:
+    guard_instagram_deletion(db, Clip.id == clip_id)
     clip = db.get(Clip, clip_id)
     if not clip:
         raise api_error(404, "clip_not_found", "Clip not found.")

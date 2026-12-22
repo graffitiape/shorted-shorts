@@ -25,8 +25,8 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v codex >/dev/null 2>&1; then
-  echo "Warning: Codex CLI was not found. Manual clipping will work, but AI analysis will be unavailable."
+if ! command -v codex >/dev/null 2>&1 && ! command -v claude >/dev/null 2>&1; then
+  echo "Warning: Install Codex CLI or Claude Code for AI features. Manual clipping will work, but AI analysis will be unavailable."
 fi
 
 if [[ ! -d "$PROJECT_ROOT/backend/.venv" ]]; then

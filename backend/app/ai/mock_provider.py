@@ -4,12 +4,17 @@ import re
 
 from app.ai.base import (
     AIProvider,
+    AddedPage,
+    PageAdditions,
     AnalyzedCandidate,
+    CarouselCopy,
     ClipDescription,
+    PostCopy,
     TranscriptAnalysis,
     TranscriptInput,
     VideoSummary,
 )
+from app.ai.post_edits import EditPlan, PostEditRequest, PostEdits, TextChange
 from app.schemas.api import AIStatus
 
 
@@ -55,6 +60,46 @@ class MockAIProvider(AIProvider):
                 break
         return TranscriptAnalysis(candidates=candidates)
 
+    async def edit_post(self, request: PostEditRequest) -> PostEdits:
+        # Deterministic stand-in for exercising the review workflow offline.
+        match = re.search(r"\b(?:add|append)\s+(\d+)\s+(?:(?:more|other|new|additional)\s+)?(?:pages?|slides?)\b",
+                          request.prompt, re.I)
+        if match and request.scope == "post":
+            return EditPlan(changes=[], append_count=int(match[1]))
+        changes = []
+        if request.scope != "caption":
+            for number, page in enumerate(request.pages, 1):
+                if request.scope == "post" or number == request.page:
+                    field = "headline" if number == 1 else "body"
+                    limit = 150 if number == 1 else 420
+                    value = " ".join(f"{request.prompt} — {getattr(page, field)}".split())[:limit]
+                    changes.append(TextChange(page=number, field=field, value=value))
+        if request.scope != "page":
+            caption = f"{request.prompt} — {request.caption}"[:2200]
+            changes.append(TextChange(page=0, field="caption", value=caption))
+        return PostEdits(changes=changes)
+
+    async def extend_post(self, request: PostEditRequest, source: str, count: int) -> PageAdditions:
+        words = (source or request.caption or request.prompt).split()
+        pages = []
+        for i in range(count):
+            excerpt = words[i * len(words) // count:(i + 1) * len(words) // count] or words
+            pages.append(AddedPage(body=" ".join(excerpt)[:420]))
+        return PageAdditions(pages=pages)
+
+    async def write_carousel(self, prompt: str, source: str, count: int) -> CarouselCopy:
+        copy = await self.write_post(prompt, source)
+        words = (source or prompt).split()
+        followups = []
+        for i in range(count - 1):
+            excerpt = words[i * len(words) // (count - 1):(i + 1) * len(words) // (count - 1)] or words
+            followups.append(AddedPage(body=" ".join(excerpt)[:420]))
+        return CarouselCopy(headline=copy.headline, caption=copy.caption, followups=followups)
+
+    async def write_post(self, prompt: str, source: str) -> PostCopy:
+        text = source.strip() or prompt.strip()
+        return PostCopy(headline=text.splitlines()[0][:100], caption=text[:1800])
+
     async def describe_clip(
         self, start_seconds: float, end_seconds: float, excerpt: str
     ) -> ClipDescription:
@@ -74,6 +119,6 @@ class MockAIProvider(AIProvider):
         return AIStatus(
             provider="mock",
             status="connected",
-            message="Mock AI provider is ready. No Codex allowance is used.",
+            message="Mock AI provider is ready. No live requests are made.",
         )
 

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.utils import api_error, validate_clip_range, video_out
+from app.api.utils import api_error, guard_instagram_deletion, validate_clip_range, video_out
 from app.db.session import get_db
 from app.models import Clip, ClipCandidate, Job, TranscriptSegment, Video
 from app.schemas.api import (
@@ -73,6 +73,7 @@ def get_video(video_id: str, db: Session = Depends(get_db)) -> VideoOut:
 
 @router.delete("/videos/{video_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_video(video_id: str, db: Session = Depends(get_db)) -> Response:
+    guard_instagram_deletion(db, Clip.video_id == video_id)
     video = db.get(Video, video_id)
     if not video:
         raise api_error(404, "video_not_found", "Video not found.")

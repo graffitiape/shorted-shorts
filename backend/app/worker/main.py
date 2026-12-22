@@ -13,8 +13,11 @@ from sqlalchemy import delete, select
 from app.ai import get_ai_provider
 from app.ai.base import TranscriptInput
 from app.db.session import SessionLocal
-from app.models import BrandSettings, Clip, ClipCandidate, Job, TranscriptSegment, Video
+from app.models import BrandSettings, Clip, ClipCandidate, InstagramDraft, Job, TranscriptSegment, Video
 from app.models.entities import utc_now
+from app.services.clip_posts import backfill_clip_posts, ensure_clip_post
+from app.services.instagram import InstagramError
+from app.services.instagram_publish import PUBLISH_JOB, publish_reel, record_failure
 from app.services.jobs import JobHeartbeat, claim_next_job, enqueue_job, recover_stale_jobs, update_job
 from app.services.logging import configure_logging
 from app.services.rendering import cleanup_expired_sources, render_clip
@@ -145,7 +148,7 @@ class Worker:
             for item in transcript
         ]
         provider = get_ai_provider(settings)
-        update_job(job.id, progress_percent=15, current_step="Codex is analyzing the transcript")
+        update_job(job.id, progress_percent=15, current_step="Analyzing the transcript")
         analysis = await provider.analyze_transcript(title, duration, segments)
         update_job(job.id, progress_percent=78, current_step="Saving suggested clips")
         with SessionLocal() as db:
@@ -234,6 +237,8 @@ class Worker:
             else:
                 output.unlink(missing_ok=True)
                 shutil.rmtree(settings.media_root / "cache" / clip.video_id, ignore_errors=True)
+        if stored:
+            await asyncio.to_thread(ensure_clip_post, job.clip_id)
         if not settings.source_video_cache_enabled:
             cleanup_expired_sources(settings)
         update_job(job.id, progress_percent=100, current_step="Clip ready")
@@ -245,6 +250,8 @@ class Worker:
             await self.analyze_video(job)
         elif job.job_type == "RENDER_CLIP":
             await self.render_clip_job(job)
+        elif job.job_type == PUBLISH_JOB:
+            await asyncio.to_thread(publish_reel, job)
         else:
             raise RuntimeError(f"Unsupported job type: {job.job_type}")
 
@@ -260,6 +267,8 @@ class Worker:
 
     def fail_job(self, job: Job, error: Exception) -> None:
         safe_message = str(error)[:1000] or error.__class__.__name__
+        if job.job_type == PUBLISH_JOB and not isinstance(error, InstagramError):
+            safe_message = "Instagram publishing stopped unexpectedly. Check the draft status."
         with SessionLocal() as db:
             stored = db.get(Job, job.id)
             if stored:
@@ -268,7 +277,9 @@ class Worker:
                 stored.current_step = "Failed"
                 stored.finished_at = utc_now()
                 stored.heartbeat_at = utc_now()
-            if job.job_type == "PROCESS_VIDEO" and job.video_id:
+            if job.job_type == PUBLISH_JOB:
+                record_failure(db.get(InstagramDraft, job.clip_id), safe_message)
+            elif job.job_type == "PROCESS_VIDEO" and job.video_id:
                 video = db.get(Video, job.video_id)
                 if video:
                     video.status = "failed"
@@ -294,7 +305,7 @@ class Worker:
                 "clip_id": job.clip_id,
                 "stage": job.job_type,
             },
-            exc_info=(type(error), error, error.__traceback__),
+            exc_info=None if job.job_type == PUBLISH_JOB else (type(error), error, error.__traceback__),
         )
 
     async def run_forever(self) -> None:
@@ -305,8 +316,15 @@ class Worker:
         if recovered:
             logger.info("Recovered stale jobs", extra={"count": recovered})
         cleanup_expired_sources(settings)
+        await asyncio.to_thread(backfill_clip_posts)
         self.last_cache_cleanup = time.monotonic()
+        # A quick restart can initially leave jobs with a recent heartbeat but no worker.
+        next_recovery = time.monotonic() + settings.job_stale_after_seconds
         while not self.stopping:
+            if time.monotonic() >= next_recovery:
+                with SessionLocal() as db:
+                    recover_stale_jobs(db, settings.job_stale_after_seconds)
+                next_recovery = time.monotonic() + settings.job_stale_after_seconds
             if time.monotonic() - self.last_cache_cleanup >= 3600:
                 cleanup_expired_sources(settings)
                 self.last_cache_cleanup = time.monotonic()

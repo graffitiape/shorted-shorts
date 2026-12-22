@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, LargeBinary, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -114,6 +114,20 @@ class Clip(TimestampMixin, Base):
     candidate: Mapped[ClipCandidate | None] = relationship(back_populates="clips")
     jobs: Mapped[list[Job]] = relationship(back_populates="clip", cascade="all, delete-orphan")
 
+    post_link: Mapped[ClipPost | None] = relationship(lazy="joined", viewonly=True)
+
+    @property
+    def post_id(self) -> str | None:
+        return self.post_link.post_id if self.post_link else None
+
+
+class ClipPost(Base):
+    """A null post_id means the editor intentionally removed this short's post."""
+    __tablename__ = "clip_posts"
+
+    clip_id: Mapped[str] = mapped_column(ForeignKey("clips.id", ondelete="CASCADE"), primary_key=True)
+    post_id: Mapped[str | None] = mapped_column(ForeignKey("posts.id", ondelete="SET NULL"))
+
 
 class Job(Base):
     __tablename__ = "jobs"
@@ -152,3 +166,35 @@ class BrandSettings(TimestampMixin, Base):
     subtitle_font_size: Mapped[int] = mapped_column(Integer, default=56)
     subtitle_position: Mapped[str] = mapped_column(String(20), default="bottom")
 
+
+class Post(TimestampMixin, Base):
+    __tablename__ = "posts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    design: Mapped[dict] = mapped_column(JSON)
+    source: Mapped[dict] = mapped_column(JSON)
+    image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    revision: Mapped[str] = mapped_column(String(36), default=uuid_string, onupdate=uuid_string)
+
+
+class PostImage(Base):
+    __tablename__ = "post_images"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    post_id: Mapped[str] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"), index=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class InstagramDraft(TimestampMixin, Base):
+    __tablename__ = "instagram_drafts"
+
+    clip_id: Mapped[str] = mapped_column(ForeignKey("clips.id", ondelete="CASCADE"), primary_key=True)
+    clip: Mapped[Clip] = relationship(lazy="joined")
+    revision: Mapped[str] = mapped_column(String(36), default=uuid_string, onupdate=uuid_string)
+    caption: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    account_id: Mapped[str | None] = mapped_column(String(40))
+    username: Mapped[str | None] = mapped_column(String(100))
+    container_id: Mapped[str | None] = mapped_column(String(40))
+    media_id: Mapped[str | None] = mapped_column(String(40))
+    error_message: Mapped[str | None] = mapped_column(Text)

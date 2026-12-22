@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path: string, options?: RequestInit): Promise<Response> {
+export async function request(path: string, options?: RequestInit): Promise<Response> {
   const response = await fetch(`${API_ROOT}${path}`, {
     ...options,
     headers: options?.body instanceof FormData

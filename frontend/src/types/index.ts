@@ -42,6 +42,7 @@ export type Candidate = {
 
 export type Clip = {
   id: string
+  post_id: string | null
   video_id: string
   candidate_id: string | null
   start_ms: number
@@ -65,6 +66,7 @@ export type SystemStatus = {
   host: string
   ffmpeg_available: boolean
   codex_available: boolean
+  claude_available: boolean
   database_writable: boolean
   media_writable: boolean
   videos: number
@@ -74,10 +76,11 @@ export type SystemStatus = {
 }
 
 export type AIStatus = {
-  provider: string
+  provider: "codex" | "claude" | "mock"
   status: "connected" | "not_available" | "authentication_required" | "error"
   message: string
   codex_version: string | null
+  cli_version: string | null
 }
 
 export type StorageStatus = {

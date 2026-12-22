@@ -117,6 +117,7 @@ class RenderRequest(BaseModel):
 
 class ClipOut(ORMModel):
     id: str
+    post_id: str | None = None
     video_id: str
     candidate_id: str | None
     start_ms: int
@@ -188,6 +189,7 @@ class AIStatus(BaseModel):
     status: Literal["connected", "not_available", "authentication_required", "error"]
     message: str
     codex_version: str | None = None
+    cli_version: str | None = None
 
 
 class StorageStatus(BaseModel):
@@ -203,6 +205,7 @@ class SystemStatus(BaseModel):
     host: str
     ffmpeg_available: bool
     codex_available: bool
+    claude_available: bool
     database_writable: bool
     media_writable: bool
     videos: int

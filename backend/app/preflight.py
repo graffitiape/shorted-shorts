@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import shutil
 
+from app.ai.claude_provider import claude_binary
+from app.ai.factory import active_provider
 from app.services.storage import ensure_storage, is_writable
 from app.settings import get_settings
 
@@ -18,8 +20,9 @@ def main() -> None:
         raise SystemExit(f"The SQLite directory is not writable: {settings.database_path.parent}")
     if not is_writable(settings.media_root):
         raise SystemExit(f"The media directory is not writable: {settings.media_root}")
-    if not shutil.which("codex"):
-        print("Codex CLI was not found. Manual clipping is available; AI analysis is disabled.")
+    provider = active_provider(settings)
+    if provider != "mock" and not (claude_binary() if provider == "claude" else shutil.which("codex")):
+        print(f"{provider} CLI was not found. Choose another provider in Settings or clip manually.")
 
 
 if __name__ == "__main__":

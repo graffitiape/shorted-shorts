@@ -21,8 +21,9 @@ class Settings(BaseSettings):
     port: int = 8000
     database_path: Path = Path("./data/mediahub.db")
     media_root: Path = Path("./media")
-    ai_provider: Literal["codex", "mock"] = "codex"
+    ai_provider: Literal["codex", "claude", "mock"] = "codex"
     codex_model: str = ""
+    claude_model: str = ""
     whisper_model: Literal["tiny", "base", "small", "medium", "large-v3"] = "small"
     max_video_duration_minutes: int = 90
     max_ai_candidates: int = 8

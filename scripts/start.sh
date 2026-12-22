@@ -23,12 +23,6 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v codex >/dev/null 2>&1; then
-  echo "Codex CLI was not found. AI analysis will be unavailable; manual clipping remains available."
-else
-  codex login status >/dev/null 2>&1 || echo "Codex authentication is required. Run: codex login"
-fi
-
 cd "$PROJECT_ROOT/backend"
 "$PROJECT_ROOT/backend/.venv/bin/python" -m app.preflight
 "$PROJECT_ROOT/backend/.venv/bin/alembic" upgrade head

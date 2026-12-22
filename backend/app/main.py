@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api import brand, candidates, clips, jobs, system, videos
+from app.api import brand, candidates, clips, instagram, jobs, posts, system, videos
 from app.db.session import SessionLocal
 from app.models import BrandSettings
 from app.services.logging import configure_logging
@@ -44,7 +44,7 @@ app = FastAPI(
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
 
-for router in (system.router, videos.router, candidates.router, clips.router, jobs.router, brand.router):
+for router in (system.router, videos.router, candidates.router, clips.router, jobs.router, brand.router, instagram.router, posts.router):
     app.include_router(router, prefix="/api/v1")
 
 
