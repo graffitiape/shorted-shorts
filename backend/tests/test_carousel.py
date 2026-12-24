@@ -53,7 +53,7 @@ def test_carousel_edit_duplicate_reorder_export_and_delete(client, db):
     assert response.status_code == 200
     assert save(client, post, album).status_code == 409
     reopened = client.get(url).json()
-    assert reopened["album"] == album
+    assert reopened["album"] == {**album, "editorial_style": "curiosity"}
     assert reopened["design"]["headline"] == two["headline"]
     reopened = upload(client, reopened, 2, "green")
     pages = reopened["album"]["pages"]

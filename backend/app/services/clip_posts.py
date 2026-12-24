@@ -49,6 +49,7 @@ def _create_clip_post(clip_id: str) -> None:
         seconds = min(1.0, clip.duration_ms / 2000)
         title = " ".join(clip.title.split()) or " ".join((clip.video.title or "").split()) or "Video"
         caption = clip.caption.strip() or title
+        editorial_style = clip.video.editorial_style
         credit = " ".join((clip.video.channel_name or "").split())[:60]
 
     try:
@@ -59,7 +60,7 @@ def _create_clip_post(clip_id: str) -> None:
     cover = Page(headline=title if len(title) <= 150 else title[:149].rstrip() + "…",
                  credit=credit, stamp=date.today(), show_image=bool(image),
                  image_key="original" if image else None, frame_seconds=seconds if image else None)
-    album = Album(pages=[cover], caption=caption[:2200], format="portrait")
+    album = Album(editorial_style=editorial_style, pages=[cover], caption=caption[:2200], format="portrait")
     source.update(has_image=bool(image), frame_seconds=cover.frame_seconds)
     with SessionLocal() as db:
         # Recheck after FFmpeg, without holding a write lock while extracting the frame.

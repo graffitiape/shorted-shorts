@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     codex_model: str = ""
     claude_model: str = ""
     whisper_model: Literal["tiny", "base", "small", "medium", "large-v3"] = "small"
-    max_video_duration_minutes: int = 90
+    max_video_duration_minutes: int = 120
     max_ai_candidates: int = 8
     transcript_chunk_minutes: int = 15
     min_clip_duration_seconds: int = 15

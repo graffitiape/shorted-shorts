@@ -13,6 +13,7 @@ from sqlalchemy import delete, select
 from app.ai import get_ai_provider
 from app.ai.base import TranscriptInput
 from app.db.session import SessionLocal
+from app.editorial import EditorialStyle
 from app.models import BrandSettings, Clip, ClipCandidate, InstagramDraft, Job, TranscriptSegment, Video
 from app.models.entities import utc_now
 from app.services.clip_posts import backfill_clip_posts, ensure_clip_post
@@ -22,6 +23,7 @@ from app.services.jobs import JobHeartbeat, claim_next_job, enqueue_job, recover
 from app.services.logging import configure_logging
 from app.services.rendering import cleanup_expired_sources, render_clip
 from app.services.storage import ensure_storage
+from app.services.subtitles import sentence_cues
 from app.services.transcription import (
     NormalizedSegment,
     retrieve_youtube_captions,
@@ -136,6 +138,9 @@ class Worker:
                 raise RuntimeError("Video no longer exists")
             title = video.title or "Untitled video"
             duration = video.duration_seconds or 0
+            editorial_style = EditorialStyle(video.editorial_style)
+            clickbait_focus = video.clickbait_focus
+            clip_prompt = video.clip_prompt
             transcript = list(
                 db.scalars(
                     select(TranscriptSegment)
@@ -145,11 +150,14 @@ class Worker:
             )
         segments = [
             TranscriptInput(start_ms=item.start_ms, end_ms=item.end_ms, text=item.text)
-            for item in transcript
+            for item in sentence_cues(transcript)
         ]
         provider = get_ai_provider(settings)
         update_job(job.id, progress_percent=15, current_step="Analyzing the transcript")
-        analysis = await provider.analyze_transcript(title, duration, segments)
+        analysis = await provider.analyze_transcript(
+            title, duration, segments, clickbait_focus=clickbait_focus,
+            editorial_style=editorial_style, clip_prompt=clip_prompt,
+        )
         update_job(job.id, progress_percent=78, current_step="Saving suggested clips")
         with SessionLocal() as db:
             db.execute(

@@ -1,11 +1,9 @@
 import asyncio
-import json
 import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.utils import api_error, validate_clip_range
@@ -14,6 +12,7 @@ from app.models import BrandSettings, Clip, ClipCandidate, TranscriptSegment, Vi
 from app.schemas.api import CandidateOut, CandidateUpdate, RenderQueued, RenderRequest
 from app.services.jobs import enqueue_job
 from app.services.rendering import RenderingError, render_clip
+from app.services.subtitles import encode_clip_edits, sentence_cues
 from app.services.youtube import YouTubeError
 from app.settings import get_settings
 
@@ -68,15 +67,14 @@ def prepare_clip(candidate_id: str, payload: RenderRequest, db: Session) -> tupl
     edits = {edit.segment_id: edit.text for edit in payload.subtitle_edits}
     if len(edits) != len(payload.subtitle_edits):
         raise api_error(422, "duplicate_subtitle_edit", "Each subtitle line can be edited only once.")
+    stored_edits = "{}"
     if edits:
-        valid_ids = set(db.scalars(select(TranscriptSegment.id).where(
-            TranscriptSegment.video_id == video.id,
-            TranscriptSegment.id.in_(edits),
-            TranscriptSegment.end_ms > start_ms,
-            TranscriptSegment.start_ms < end_ms,
-        )))
-        if valid_ids != set(edits):
+        rows = video.transcript_segments
+        cues = sentence_cues(rows, start_ms, end_ms)
+        valid_ids = {cue.id for cue in cues if cue.end_ms > start_ms and cue.start_ms < end_ms}
+        if edits.keys() - valid_ids:
             raise api_error(422, "invalid_subtitle_edit", "Subtitle edits must belong to this video's selected range.")
+        stored_edits = encode_clip_edits(rows, cues, edits)
 
     clip = Clip(
         video_id=video.id,
@@ -89,7 +87,7 @@ def prepare_clip(candidate_id: str, payload: RenderRequest, db: Session) -> tupl
         framing_mode=payload.framing_mode,
         logo_enabled=payload.logo_enabled,
         subtitle_enabled=payload.subtitle_enabled,
-        subtitle_edits_json=json.dumps(edits, ensure_ascii=False),
+        subtitle_edits_json=stored_edits,
         status="queued",
     )
     return clip, candidate, video
@@ -100,17 +98,8 @@ def preview_inputs(
 ) -> tuple[Clip, Video, list[TranscriptSegment], BrandSettings]:
     with SessionLocal() as db:
         clip, _, video = prepare_clip(candidate_id, payload, db)
-        transcript = []
-        if clip.subtitle_enabled:
-            transcript = list(db.scalars(
-                select(TranscriptSegment)
-                .where(
-                    TranscriptSegment.video_id == video.id,
-                    TranscriptSegment.end_ms > clip.start_ms,
-                    TranscriptSegment.start_ms < clip.end_ms,
-                )
-                .order_by(TranscriptSegment.segment_index)
-            ))
+        # Include context outside the selected range, just like the final render.
+        transcript = video.transcript_segments if clip.subtitle_enabled else []
         brand = db.get(BrandSettings, "default") or BrandSettings(
             id="default", subtitle_font_size=56, subtitle_position="bottom"
         )

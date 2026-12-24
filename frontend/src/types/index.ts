@@ -1,4 +1,7 @@
+import type { EditorialStyle } from "../lib/editorialStyle"
+
 export type Video = {
+  editorial_style: EditorialStyle
   id: string
   youtube_url: string
   youtube_video_id: string
@@ -8,6 +11,8 @@ export type Video = {
   duration_seconds: number | null
   status: string
   transcript_source: string | null
+  clip_prompt: string
+  clickbait_focus: boolean
   rights_confirmed: boolean
   rights_confirmed_at: string | null
   error_message: string | null
@@ -62,6 +67,7 @@ export type Clip = {
 }
 
 export type SystemStatus = {
+  max_video_duration_minutes: number
   local_only: boolean
   host: string
   ffmpeg_available: boolean

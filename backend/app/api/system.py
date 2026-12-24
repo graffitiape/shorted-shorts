@@ -44,6 +44,7 @@ def system_status(db: Session = Depends(get_db)) -> SystemStatus:
     ) or 0
     return SystemStatus(
         host=settings.host,
+        max_video_duration_minutes=settings.max_video_duration_minutes,
         ffmpeg_available=ffmpeg_available(),
         codex_available=shutil.which("codex") is not None,
         claude_available=claude_binary() is not None,

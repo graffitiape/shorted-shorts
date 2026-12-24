@@ -8,6 +8,7 @@ const { outputText } = ts.transpileModule(source, { compilerOptions: { module: t
 const { applyTextChanges, editInput, previousText } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`)
 
 const draft = {
+  editorial_style: "human",
   caption: "Caption",
   format: "portrait",
   pages: [
@@ -18,7 +19,7 @@ const draft = {
 
 test("prompt editing sends the current text with one-based page numbers and no media", () => {
   assert.deepEqual(editInput(draft, 1, "page", "  Translate  "), {
-    page: 2, scope: "page", prompt: "Translate", caption: "Caption",
+    editorial_style: "human", page: 2, scope: "page", prompt: "Translate", caption: "Caption",
     pages: [{ headline: "Cover", body: "" }, { headline: "", body: "Old" }],
   })
 })
@@ -31,6 +32,7 @@ test("applying selected suggestions preserves other text and visual settings, in
   assert.deepEqual(next.pages[1], { ...draft.pages[1], body: "Updated" })
   assert.equal(next.caption, "Caption")
   assert.equal(next.format, "portrait")
+  assert.equal(next.editorial_style, "human")
   assert.equal(draft.pages[1].body, "Old")
 })
 

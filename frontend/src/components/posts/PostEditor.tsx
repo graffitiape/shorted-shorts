@@ -11,6 +11,8 @@ import { ConfirmDialog } from "../ui/ConfirmDialog"
 import { PageStrip } from "./PageStrip"
 import { usePostAlbum } from "./usePostAlbum"
 import { PostPrompt } from "./PostPrompt"
+import { usePostSubtitleDraft } from "./usePostSubtitles"
+import { PostSubtitleEditor } from "./PostSubtitleEditor"
 import { PostPreview } from "./PostPreview"
 
 export function PostEditor({ initial }: { initial: Post }) {
@@ -20,6 +22,8 @@ export function PostEditor({ initial }: { initial: Post }) {
   const source = post.source
   const multiple = album.pages.length > 1
   const cover = index === 0
+  const subtitles = usePostSubtitleDraft(post, design, options => update({ subtitles: options }))
+  const savingBlocked = save.isPending || subtitles.busy
 
   async function copyCaption() {
     try {
@@ -56,6 +60,9 @@ export function PostEditor({ initial }: { initial: Post }) {
               replaceAlbum(next)
               setCopyStatus("")
             }} />
+            {cover && post.video_panel && (
+              <PostSubtitleEditor draft={subtitles} onChange={subtitles => update({ subtitles })} />
+            )}
             {cover && <label className="block font-semibold">Headline
               <textarea className="field mt-2 min-h-24 text-base" rows={3} maxLength={150} value={design.headline}
                 onChange={event => update({ headline: event.target.value })} />
@@ -108,18 +115,18 @@ export function PostEditor({ initial }: { initial: Post }) {
             {!design.image_key && source.end_ms && !multiple && <InlineNotice message="A frame could not be loaded. Try another frame or upload a cover." />}
             {cover && <div className="space-y-3 border-t pt-4">
               {source.end_ms && <div>
-                <label htmlFor="cover-time" className="font-semibold">Frame · {seconds.toFixed(1)}s into excerpt</label>
+                <label htmlFor="cover-time" className="font-semibold">Cover frame · {seconds.toFixed(1)}s into original excerpt</label>
                 <div className="mt-1 flex items-center gap-3">
                   <input id="cover-time" className="min-w-0 flex-1 accent-coral" type="range" min="0"
                     max={Math.max(0, (source.end_ms - (source.start_ms ?? 0)) / 1000 - 0.1)} step="0.1"
                     value={seconds} onChange={event => setSeconds(Number(event.target.value))} />
-                  <Button size="sm" variant="secondary" onClick={() => save.mutate(seconds)}>Use frame</Button>
+                  <Button size="sm" variant="secondary" disabled={savingBlocked} onClick={() => save.mutate(seconds)}>Use frame</Button>
                 </div>
               </div>}
               <div className="flex flex-wrap items-center gap-4">
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border bg-white px-3 py-2 font-semibold focus-within:ring-2 focus-within:ring-coral">
                   <Upload className="size-4" /> {design.image_key ? "Replace image" : "Add image"}
-                  <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp"
+                  <input className="sr-only" type="file" disabled={savingBlocked} accept="image/jpeg,image/png,image/webp"
                     onChange={event => {
                       const file = event.target.files?.[0]
                       if (file) save.mutate(file)
@@ -142,18 +149,18 @@ export function PostEditor({ initial }: { initial: Post }) {
               : `Enter text on page ${invalid + 1}.`} />}
             {save.error && <InlineNotice tone="error" message={save.error.message} />}
             <div className="flex flex-wrap items-center gap-4">
-              <Button disabled={!dirty || invalid >= 0 || save.isPending} onClick={() => save.mutate(undefined)}>
+              <Button disabled={!dirty || invalid >= 0 || savingBlocked} onClick={() => save.mutate(undefined)}>
                 <Save className="size-4" /> Save changes
               </Button>
               {dirty && <Button variant="ghost" size="sm" onClick={revert}>Revert</Button>}
               <span className="text-xs text-slate-500" role="status">
-                {save.isPending ? "Saving…" : dirty ? "Unsaved changes" : "Saved locally"}
+                {save.isPending ? "Saving…" : subtitles.busy ? "Preparing subtitles…" : dirty ? "Unsaved changes" : "Saved locally"}
               </span>
             </div>
           </fieldset>
         </Card>
-        <PostPreview key={index} post={post} design={design} dirty={dirty} complete={invalid < 0} disabled={save.isPending}
-          selectPage={selected => changePages(album.pages, selected)} />
+        <PostPreview checking={subtitles.busy} key={index} post={post} design={design} dirty={dirty} complete={invalid < 0} disabled={save.isPending}
+          onSave={() => save.mutate(undefined)} onTrim={trim => update({ trim })} selectPage={selected => changePages(album.pages, selected)} />
       </div>
     </>
   )

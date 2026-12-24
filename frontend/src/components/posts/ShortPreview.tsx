@@ -1,22 +1,43 @@
 import { Pause, Play, Volume2, VolumeX, X } from "lucide-react"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
-import { postImage, postPath, type Post } from "../../api/posts"
-import { formatDuration } from "../../lib/utils"
+import { postImage, type Post, type Design } from "../../api/posts"
+import { trimTime } from "../../lib/videoTrim"
+import { PlayingSubtitle } from "./PlayingSubtitle"
+import { usePostSubtitles } from "./usePostSubtitles"
+import { usePostVideo } from "./usePostVideo"
+import type { Cue } from "./TrimSlider"
 
 // Stream the local short through the same transparent artwork used by the MP4 renderer.
-export function ShortPreview({ post, compact = false }: { post: Post; compact?: boolean }) {
-  const video = useRef<HTMLVideoElement>(null)
-  const [open, setOpen] = useState(false)
-  const [playing, setPlaying] = useState(false)
-  const [ready, setReady] = useState(false)
-  const [muted, setMuted] = useState(false)
-  const [time, setTime] = useState(0)
-  const [error, setError] = useState(false)
-  const { source, design, video_panel: panel } = post
-  if (!source.clip_id || !panel) return null
+type Props = { post: Post; compact?: boolean; checking?: boolean; design?: Design; cue?: Cue; poster?: string }
 
-  const duration = ((source.end_ms ?? 0) - (source.start_ms ?? 0)) / 1000
+export function ShortPreview({ post, compact = false, checking = false, design = post.design, cue, poster }: Props) {
+  const [muted, setMuted] = useState(false)
+  const [ready, setReady] = useState("")
+  const { source } = post
+  const { video, open, playing, setPlaying, time, setTime, start, duration, panel, src, layer, seek,
+    toggle, applyCue, error, fail, close, play } = usePostVideo(post, design, cue)
+  const showSubtitles = open && !checking && design.subtitles?.enabled !== false
+  const cues = usePostSubtitles(post.id, showSubtitles || (!compact && design.subtitles?.enabled !== false))
+  const style = [design.subtitles?.position ?? 0, design.subtitles?.background_opacity ?? 0].join("/")
+  const previousStyle = useRef(style)
+  // Start on a spoken frame when adjusting the cover. Never move a playing
+  // or paused video away from the point the editor chose.
+  useEffect(() => {
+    if (style === previousStyle.current) return
+    previousStyle.current = style
+    if (compact || open || !design.subtitles?.enabled) return
+    const first = cues.data?.find(line => line.end_ms > start * 1000 && line.start_ms < (start + duration) * 1000)
+    if (first) {
+      const left = Math.max(first.start_ms, start * 1000)
+      const right = Math.min(first.end_ms, (start + duration) * 1000)
+      seek((left + right) / 2000 - start)
+    }
+  }, [style, compact, open, design.subtitles?.enabled, cues.data, start, duration, seek])
+  if (!panel) return null
+  const still = poster || postImage(post, true)
+  const canvasHeight = { portrait: 1350, square: 1080, reel: 1920 }[design.format]
+  const scale = 1080 / canvasHeight
   const panelHeight = panel.bottom - panel.top
   // Match the crop of the centered landscape area in a fit/blur short.
   const width = source.trim_padding ? Math.max(1080, panelHeight * 16 / 9) : 1080
@@ -32,54 +53,49 @@ export function ShortPreview({ post, compact = false }: { post: Post; compact?: 
     setPlaying(true)
   }
 
-  function toggle() {
-    const player = video.current
-    if (!player) return
-    if (player.paused) void player.play().catch(() => setPlaying(false))
-    else player.pause()
-  }
-
   return (
-    <div className="mx-auto w-full" style={compact ? undefined : { maxWidth: `${62 * 1080 / panel.height}vh` }}>
-      <div className="relative overflow-hidden bg-black" style={{ aspectRatio: `1080 / ${panel.height}` }}>
-        {open && !error ? <>
-          <video ref={video} data-short-preview="" autoPlay playsInline muted={muted}
+    <div className="mx-auto w-full" style={compact ? undefined : { maxWidth: `calc(clamp(270px, 100dvh - 410px, 56vh) * ${scale})` }}>
+      <div className="relative overflow-hidden bg-black" style={{ aspectRatio: `1080 / ${canvasHeight}` }}>
+        {open && !error && src ? <>
+          <video ref={video} data-short-preview="" playsInline onLoadedMetadata={applyCue} muted={muted}
             className="absolute object-cover" aria-label={design.headline}
             style={{ width: `${100 * width / 1080}%`, maxWidth: "none", height: `${100 * height / panel.height}%`,
               left: `${100 * (1080 - width) * focus / 1080}%`, objectPosition: position,
               top: `${100 * (panel.top + (panelHeight - height) * focus) / panel.height}%` }}
-            src={`/api/v1/clips/${source.clip_id}/file`}
+            src={src}
             onPlay={onPlay} onPause={() => setPlaying(false)}
-            onTimeUpdate={event => setTime(event.currentTarget.currentTime)}
-            onError={() => setError(true)} />
-          <img className="pointer-events-none absolute inset-0 h-full w-full" alt=""
-            src={`/api/v1/posts${postPath(post, "/overlay.png")}`} onLoad={() => setReady(true)} onError={() => setError(true)} />
-          {!ready && <img className="absolute inset-0 h-full w-full" alt="" src={postImage(post, true)} />}
+            onTimeUpdate={event => setTime(Math.max(0, Math.min(duration, event.currentTarget.currentTime - start)))}
+            onError={fail} />
+          {layer && <img className="pointer-events-none absolute inset-0 h-full w-full" alt=""
+            src={layer} onLoad={() => setReady(layer)} onError={fail} />}
+          {showSubtitles && cues.data && <PlayingSubtitle video={video} cues={cues.data}
+            options={design.subtitles} {...panel} />}
+          {(!layer || ready !== layer) && <img className="absolute inset-0 h-full w-full" alt="" src={still} />}
           <button type="button" className="absolute inset-0 z-20" onClick={toggle}
             aria-label={playing ? "Pause video" : "Resume video"} />
         </> : <>
-          <img loading="lazy" src={postImage(post, true)} alt={design.headline} className="h-full w-full" />
-          {!error && <button type="button" aria-label={`Play short · ${design.headline}`}
+          <img loading="lazy" src={still} alt={design.headline} className="h-full w-full" />
+          {open && !error && !src && <p role="status" className="absolute inset-0 grid place-items-center bg-black/60 text-sm font-semibold text-white">Preparing video…</p>}
+          {!open && !error && <button type="button" aria-label={`Play short · ${design.headline}`}
             className="absolute left-3 top-3 z-20 flex items-center gap-2 rounded-full bg-black/75 px-3 py-2 text-xs font-semibold tabular-nums text-white shadow hover:bg-black"
-            onClick={() => { setTime(0); setReady(false); setPlaying(false); setOpen(true) }}>
-            <Play className="size-4 fill-current" /> {formatDuration(duration)}
+            onClick={play}>
+            <Play className="size-4 fill-current" /> {trimTime(duration * 1000)}
           </button>}
         </>}
       </div>
+      {showSubtitles && cues.error && <p className="text-xs text-red-700">Subtitles unavailable.</p>}
       {error && <p className="bg-ink p-3 text-xs text-white">Video unavailable. The saved cover is still editable.</p>}
-      {open && !error && <div className="relative z-20 flex items-center gap-2 bg-ink px-2 py-1 text-white">
-        <button type="button" className="p-2" aria-label={playing ? "Pause" : "Play"} onClick={toggle}>
+      {!error && (!compact || (open && src)) && <div className="relative z-20 flex items-center gap-2 bg-ink px-2 py-1 text-white">
+        <button type="button" className="p-2" aria-label={playing ? "Pause" : "Play"} onClick={open && src ? toggle : play}>
           {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
         </button>
         <input type="range" className="min-w-0 flex-1 accent-coral" aria-label="Video position" step="0.1"
-          min={0} max={duration} value={time} onChange={event => {
-            if (video.current) video.current.currentTime = Number(event.target.value)
-          }} />
-        <span className="text-xs tabular-nums">{formatDuration(time)}</span>
+          min={0} max={duration} value={open ? time : 0} onChange={event => seek(event.target.valueAsNumber)} />
+        <span className="text-xs tabular-nums">{trimTime(open ? time * 1000 : 0)}</span>
         <button type="button" className="p-2" aria-label={muted ? "Unmute" : "Mute"} onClick={() => setMuted(!muted)}>
           {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
         </button>
-        <button type="button" className="p-2" aria-label="Show cover" onClick={() => setOpen(false)}>
+        <button type="button" className="p-2 disabled:opacity-30" aria-label="Show cover" disabled={!open} onClick={close}>
           <X className="size-4" />
         </button>
       </div>}

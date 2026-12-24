@@ -115,7 +115,17 @@ The selected provider receives the relevant prompt and source text, including tr
 
 ## Workflow
 
-1. Choose **Add YouTube Video** and paste a supported `youtube.com` or `youtu.be` URL.
+### Editorial style
+
+Choose **Journalistic** for neutral reporting, **Curiosity** (default) for a question or surprising detail, **Bold** for direct language, **Human** for personal experiences, **Investigative** for evidence and open questions, or **Explainer** for plain-language context.
+
+The style guides clip selection, titles and captions when processing a video or choosing **Analyze again**. Automatic short drafts inherit the video’s style. Changing the video setting leaves existing drafts and rendered clips intact.
+
+In **Posts**, the style applies to the whole draft, including new carousel pages. To restyle existing text, choose a scope in **Edit with a prompt**, leave the instruction blank and choose **Preview style**. Review the suggestions, apply the ones you want and save. Saving a style alone keeps the original text.
+
+### Video workflow
+
+1. Choose **Add YouTube Video** and paste a supported `youtube.com` or `youtu.be` URL. The default source limit is two hours. In **Clip prompt**, describe what to look for or skip, such as “Find exchanges about housing costs. Skip the opening remarks.” The prompt is saved with the video. You can edit or clear it before choosing **Analyze again**. Optionally check **Clickbait focus** to favor excerpts with a strong opening and a payoff in the clip. This setting starts off and is saved per video. Change it beside **Analyze again** to replace AI suggestions while keeping manual picks and rendered clips.
 2. Confirm that you own the video or have permission to process and republish it.
 3. Media Hub retrieves metadata before downloading full media and rejects sources longer than the configured limit.
 4. It tries manual captions, automatic captions, and then local Whisper.
@@ -126,13 +136,17 @@ The selected provider receives the relevant prompt and source text, including tr
 9. Choose **Open post** on a finished clip to review its editable branded post.
 10. Delete a source from its library card or detail page when it is no longer needed. The confirmation removes its transcript, suggestions, generated clips, queued work, and local media artifacts.
 
+The subtitle editor moves short sentence openings onto the next line when the speech continues without a pause. For example, “Por po” after a full stop joins “shikojmë…” in the next cue. The shared boundary uses an estimate of up to 0.7 seconds because the transcript has cue times. Clip start and end times stay fixed. Preview the cut to check the timing.
+
+Subtitles automatically skip standalone hesitations such as “Ë?”, “ëh” and “hmm”, common sound labels such as “[të qeshura]”, and YouTube speaker markers such as `>>`. A line containing only noise leaves a gap in the subtitles. Audio stays unchanged. When you open the clip or video post editor with subtitles enabled, the app sends the selected subtitle text to the configured Codex or Claude provider. It automatically fixes clear grammar and spelling mistakes while keeping the speaker’s conversational phrasing. Sentences can flow across screens, with light punctuation and no added dialogue quotes or colons. Extending the cut checks newly included lines with the surrounding selection for context. Review names and technical terms before export. Restore any line, or use **Check grammar** for a second pass with reviewable suggestions. **Skip** lets you edit immediately. If the provider fails, the editor keeps your current text and offers **Retry**. The original timing and source transcript stay intact.
+
 Subtitles use the source transcript with any corrections you make in the render popup. Corrections are stored with that clip and used by FFmpeg; they do not overwrite the original transcript or affect other clips. AI-written titles and captions are never substituted into spoken subtitles. Changing the selected range keeps text edits in the popup, but only corrections inside the final range are submitted.
 
 ## Branded posts
 
 Every finished short gets an editable 4:5 draft in **Posts**. Existing shorts are added when the worker starts. The draft uses the title, caption, channel, current date and a frame from the short. This step runs locally without AI or publishing. A deleted draft stays deleted. **Open post** on a clip opens its linked draft. Use **Posts → Clip** to make another version.
 
-Click the play button on a short to preview its audio and video inside the same cover layout as an article. Click its headline to edit. For fit/blur clips the post uses the central landscape area, so subtitles or logos in the outer padding can fall outside the post. The original vertical MP4 stays in **Clips**.
+Click the play button on a short to preview its audio and video inside the same cover layout as an article. Click its headline to edit. For fit/blur clips the post uses the central landscape area and draws subtitles above the post logo. The original vertical MP4 stays in **Clips**.
 
 Open **Posts** to start another draft or choose **Create post** on a library video.
 
@@ -140,6 +154,20 @@ Open **Posts** to start another draft or choose **Create post** on a library vid
 2. For a video, choose a suggested excerpt or enter start and end seconds. A finished clip uses its saved range, subtitle corrections and rendered MP4. **Generate post** sends the prompt and extracted text to your configured AI provider. **Write manually** skips AI. Reading a URL and downloading missing source footage still require a connection.
 3. Edit the headline, caption, credit and date. Use **Dark** or **Light** for the matching Demokracia Sot! logo. Pick the cover frame in seconds from the start of your excerpt or upload a JPEG, PNG or WebP up to 8 MB. Cover replacements save immediately. **Save changes** stores the other edits in SQLite.
 4. Check the facts, attribution, crop and image permissions. Choose **Download JPG** and **Copy caption**. For video posts, **Render MP4** builds a playable download with the headline, logo and original excerpt audio. It uses the moving footage even when the JPG has a different cover. Keep the editor open during rendering.
+
+### Subtitles in video posts
+
+**Show subtitles** starts on for both shorts and source excerpts with a transcript, even if the original short was rendered without captions. Posts use the original cue times and any corrections saved with the short. **Edit subtitles** changes individual lines for this post. Automatic grammar checks preserve existing clip and post edits. Use **Save changes** to keep corrections in the library. Trimming preserves the other lines so they return when you expand the cut.
+
+In a video post, raise **Vertical position** to move the subtitles above a TV banner. Enabling **Subtitle background** adds a dark panel behind the words at 45% opacity. Adjust the opacity while playing or paused. **Reset style** restores the original low position and clear background. **Save changes** keeps the settings for this post.
+
+The library player, editor and **Render MP4** show the subtitles. JPG covers and carousel images stay unchanged. Existing MP4s retain any previously burned text. Export again to get the updated post.
+
+### Trim a video post
+
+Open a video post under **Posts**. On the cover, drag the left or right handle under **Trim video** to remove the beginning or end. Times start at the beginning of the original excerpt. Use arrow keys for 0.1-second adjustments. **Preview cut** plays the selected range. **Save post** saves all edits, including the trim, and **Reset trim** restores the full range even after a save.
+
+**Render MP4** includes the current cut and audio. The original short, transcript and JPG cover stay intact. Change the cover separately with **Use frame**. For posts made from a longer source, the first preview may need to download the source and prepare the excerpt.
 
 ### Edit an existing post with a prompt
 
@@ -208,7 +236,7 @@ AI_PROVIDER=codex
 CODEX_MODEL=
 CLAUDE_MODEL=
 WHISPER_MODEL=small
-MAX_VIDEO_DURATION_MINUTES=90
+MAX_VIDEO_DURATION_MINUTES=120
 MAX_AI_CANDIDATES=8
 TRANSCRIPT_CHUNK_MINUTES=15
 MIN_CLIP_DURATION_SECONDS=15

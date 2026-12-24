@@ -9,6 +9,10 @@ from typing import Literal
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.services.post_subtitles import PostSubtitles
+from app.services.rendering import _filter_path
+from app.services.subtitles import SubtitleSegment, generate_ass
+
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "posts"
 WIDTH = 1080
 HEIGHTS = {"square": 1080, "portrait": 1350, "reel": 1920}
@@ -42,7 +46,21 @@ class Page(BaseModel):
         return value
 
 
+class VideoTrim(BaseModel):
+    """Offsets into the original excerpt. The end is exclusive."""
+    start_ms: int = Field(ge=0, strict=True)
+    end_ms: int = Field(gt=0, strict=True)
+
+    @model_validator(mode="after")
+    def check_order(self):
+        if self.end_ms - self.start_ms < 100:
+            raise ValueError("Keep at least 0.1 seconds of video.")
+        return self
+
+
 class Design(Page):
+    subtitles: PostSubtitles = Field(default_factory=PostSubtitles)
+    trim: VideoTrim | None = None
     caption: str = Field(max_length=2200)
     format: PostFormat = "portrait"
     page_number: int = Field(default=1, ge=1, le=20)
@@ -100,15 +118,21 @@ def lines_for(text: str, size: int) -> list[str]:
 
 
 def headline(draw, text, top, bottom, color):
-    # Fit all lines using ink bounds so accented capitals and descenders stay visible.
     def measure(size):
         face = font(size)
         lines = lines_for(text, size)
-        boxes = [face.getbbox(line) for line in lines]
-        gap = max(2, round(size * 0.12))
-        height = sum(b - t for _, t, _, b in boxes) + gap * (len(lines) - 1)
-        return height, lines, boxes, gap
+        boxes = [face.getbbox(line, anchor="ls") for line in lines]
+        # One baseline interval for the entire title. A cedilla or accent must
+        # never push just its neighboring line out of rhythm.
+        gap = max(2, round(size * 0.06))
+        step = round(size * 1.10)
+        for previous, following in zip(boxes, boxes[1:]):
+            step = max(step, previous[3] - following[1] + gap)
+        height = (len(lines) - 1) * step + boxes[-1][3] - boxes[0][1]
+        return height, lines, boxes, step
 
+    if not text.strip():
+        return
     low, high = 8, 180
     while low < high:
         size = (low + high + 1) // 2
@@ -116,13 +140,13 @@ def headline(draw, text, top, bottom, color):
             low = size
         else:
             high = size - 1
-    height, lines, boxes, gap = measure(low)
+    height, lines, boxes, step = measure(low)
     if height > bottom - top:
         raise ValueError("Remove some manual line breaks to fit the headline.")
-    y = top + (bottom - top - height) // 2
-    for line, (left, upper, right, lower) in zip(lines, boxes):
-        draw.text(((WIDTH - right - left) / 2, y - upper), line, font=font(low), fill=color)
-        y += lower - upper + gap
+    baseline = top + (bottom - top - height) // 2 - boxes[0][1]
+    for line, (left, _, right, _) in zip(lines, boxes):
+        draw.text(((WIDTH - right - left) / 2, baseline), line, font=font(low), fill=color, anchor="ls")
+        baseline += step
 
 
 @lru_cache(maxsize=50)
@@ -279,8 +303,21 @@ def frame(path: Path, seconds: float, *, trim_padding: bool = False) -> bytes:
     return prepare_image(process.stdout)
 
 
+def preview_excerpt(path: Path, start: float, duration: float, directory: Path) -> Path:
+    # Send only the originally selected excerpt to the player. It can then seek locally.
+    output = directory / "excerpt.mp4"
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-nostdin", "-ss", str(start), "-i", str(path),
+        "-t", str(duration), "-map", "0:v:0", "-map", "0:a:0?", "-vf",
+        "scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(output),
+    ], check=True, capture_output=True, timeout=180)
+    return output
+
+
 def render_movie(path: Path, start: float, duration: float, design: Design, directory: Path,
-                 *, trim_padding: bool = False) -> Path:
+                 *, trim_padding: bool = False, subtitles: list[SubtitleSegment] | None = None) -> Path:
     height, offset, split = layout(design)
     media_height = split - offset
     focus = design.focus / 100
@@ -292,9 +329,15 @@ def render_movie(path: Path, start: float, duration: float, design: Design, dire
         f"crop={WIDTH}:{media_height}:(iw-ow)*{focus}:(ih-oh)*{focus},setsar=1,"
         f"pad={WIDTH}:{height}:0:{offset}[base];[base][1:v]overlay=0:0:eof_action=repeat[out]"
     )
+    if subtitles:
+        track = directory / "post.ass"
+        generate_ass(track, subtitles, 52, "bottom", WIDTH, height,
+                     bottom_margin=design.subtitles.bottom_margin(height, offset, split),
+                     background_opacity=design.subtitles.background_opacity)
+        filters += f";[out]ass='{_filter_path(track)}'[captioned]"
     subprocess.run([
         "ffmpeg", "-v", "error", "-nostdin", "-ss", str(start), "-i", str(path), "-i", str(layer),
-        "-t", str(duration), "-filter_complex", filters, "-map", "[out]", "-map", "0:a?",
+        "-t", str(duration), "-filter_complex", filters, "-map", "[captioned]" if subtitles else "[out]", "-map", "0:a?",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-r", "30", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(output),
     ], check=True, capture_output=True, timeout=300)

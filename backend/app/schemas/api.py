@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+from app.editorial import EditorialStyle
+from app.services.subtitles import clean_subtitle
 
 
 class ORMModel(BaseModel):
@@ -18,9 +21,15 @@ class TranscriptSegmentOut(ORMModel):
     text: str
 
 
+ClipPrompt = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
 class VideoCreate(BaseModel):
+    clip_prompt: ClipPrompt = ""
+    editorial_style: EditorialStyle = EditorialStyle.CURIOSITY
     youtube_url: str
     rights_confirmed: bool
+    clickbait_focus: bool = False
 
     @model_validator(mode="after")
     def require_rights(self) -> "VideoCreate":
@@ -39,6 +48,9 @@ class VideoOut(ORMModel):
     duration_seconds: int | None
     status: str
     transcript_source: str | None
+    editorial_style: EditorialStyle
+    clickbait_focus: bool
+    clip_prompt: str
     rights_confirmed: bool
     rights_confirmed_at: datetime | None
     error_message: str | None
@@ -98,7 +110,7 @@ class SubtitleEdit(BaseModel):
     @field_validator("text")
     @classmethod
     def nonempty_text(cls, value: str) -> str:
-        value = value.strip()
+        value = clean_subtitle(value)
         if not value:
             raise ValueError("Subtitle text cannot be empty.")
         return value
@@ -201,6 +213,7 @@ class StorageStatus(BaseModel):
 
 
 class SystemStatus(BaseModel):
+    max_video_duration_minutes: int
     local_only: bool = True
     host: str
     ffmpeg_available: bool

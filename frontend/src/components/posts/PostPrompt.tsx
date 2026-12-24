@@ -5,6 +5,7 @@ import { useState } from "react"
 import { api } from "../../api/client"
 import { postHeaders, postPath, type Album, type Post } from "../../api/posts"
 import { applyTextChanges, editInput, previousText, type EditScope, type EditSuggestions, type TextChange } from "../../lib/postEdits"
+import { EditorialStyleSelect } from "../EditorialStyleSelect"
 import { InlineNotice } from "../InlineNotice"
 import { Button } from "../ui/Button"
 
@@ -29,7 +30,9 @@ export function PostPrompt({ post, album, index, onApply }: Props) {
   const remaining = 20 - album.pages.length
   const append = scope === "append"
   const amount = Math.min(remaining, count)
-  const ready = append ? remaining > 0 : !!prompt.trim()
+  const restyle = !append && !prompt.trim()
+  const ready = append ? remaining > 0 : !restyle || (scope === "caption" ? !!album.caption.trim()
+    : scope === "page" ? !!(album.pages[index].headline || album.pages[index].body).trim() : true)
   const [excluded, setExcluded] = useState<number[]>([])
   const [undo, setUndo] = useState<(Snapshot & { before: Album }) | null>(null)
   const matches = (base: Snapshot) =>
@@ -40,7 +43,9 @@ export function PostPrompt({ post, album, index, onApply }: Props) {
       const input = append ? {
         ...editInput(base.album, index, "post", prompt.trim() || "Continue this post using its source material."),
         additional_pages: amount,
-      } : editInput(base.album, index, scope, prompt)
+      } : editInput(base.album, index, scope, restyle
+        ? "Rewrite the existing text in the selected editorial style. Keep the same facts, language and page count. Leave empty fields blank."
+        : prompt)
       const result = await api<EditSuggestions>(`/posts${postPath(post, "/suggest-edits")}`, {
         method: "POST", headers: postHeaders, body: JSON.stringify(input),
       })
@@ -94,6 +99,10 @@ export function PostPrompt({ post, album, index, onApply }: Props) {
           <option value="caption">Caption only</option>
         </select>
       </div>
+      <EditorialStyleSelect value={album.editorial_style} disabled={suggest.isPending} onChange={style => {
+        suggest.reset()
+        onApply({ ...album, editorial_style: style })
+      }} />
       {append && <label className="flex flex-wrap items-center gap-2 text-xs font-medium">
         New pages
         <select className="field w-auto py-1.5" disabled={suggest.isPending} value={amount}
@@ -105,7 +114,7 @@ export function PostPrompt({ post, album, index, onApply }: Props) {
       <textarea id="edit-instruction" className="field block resize-y leading-5" rows={2} maxLength={4000}
         placeholder={append ? "Optional focus or language for the new pages…" :
           scope === "caption" ? "Shorten the caption and end with a question…" :
-          scope === "page" ? (index === 0 ? "Shorten this headline…" : "Shorten this paragraph…") : "Add 4 more pages from the article, or rewrite the headline…"}
+          scope === "page" ? (index === 0 ? "Shorten this headline…" : "Shorten this paragraph…") : "Leave blank to preview this style, or describe a specific edit…"}
         value={prompt} disabled={suggest.isPending}
         onChange={event => { setPrompt(event.target.value); suggest.reset() }}
         onKeyDown={event => {
@@ -117,7 +126,7 @@ export function PostPrompt({ post, album, index, onApply }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" disabled={suggest.isPending || !ready} onClick={requestEdits}>
           {suggest.isPending && <Loader2 className="size-3.5 animate-spin" />}
-          {suggest.isPending ? "Revising…" : review ? "Try again" : append ? "Suggest pages" : "Suggest edits"}
+          {suggest.isPending ? "Revising…" : review ? "Try again" : append ? "Suggest pages" : restyle ? "Preview style" : "Suggest edits"}
         </Button>
         {review && <Button variant="ghost" size="sm" onClick={() => suggest.reset()}>Discard</Button>}
         {!review && !suggest.isPending && applied &&

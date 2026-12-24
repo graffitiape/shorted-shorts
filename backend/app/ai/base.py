@@ -5,6 +5,7 @@ from abc import ABC, abstractmethod
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.ai.post_edits import PostEditRequest, PostEdits
+from app.editorial import EditorialStyle
 from app.schemas.api import AIStatus
 
 
@@ -16,6 +17,15 @@ class TranscriptInput(BaseModel):
 
 class AIStructuredModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class SubtitleCorrection(AIStructuredModel):
+    index: int = Field(ge=0, strict=True)
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class SubtitleCorrections(AIStructuredModel):
+    changes: list[SubtitleCorrection]
 
 
 class AnalyzedCandidate(AIStructuredModel):
@@ -74,16 +84,23 @@ class CarouselCopy(PostCopy):
 
 class AIProvider(ABC):
     @abstractmethod
+    async def proofread_subtitles(self, lines: list[str]) -> SubtitleCorrections: ...
+
+    @abstractmethod
     async def extend_post(self, request: PostEditRequest, source: str, count: int) -> PageAdditions: ...
 
     @abstractmethod
     async def edit_post(self, request: PostEditRequest) -> PostEdits: ...
 
     @abstractmethod
-    async def write_carousel(self, prompt: str, source: str, count: int) -> CarouselCopy: ...
+    async def write_carousel(
+        self, prompt: str, source: str, count: int, *, editorial_style: EditorialStyle = EditorialStyle.CURIOSITY
+    ) -> CarouselCopy: ...
 
     @abstractmethod
-    async def write_post(self, prompt: str, source: str) -> PostCopy: ...
+    async def write_post(
+        self, prompt: str, source: str, *, editorial_style: EditorialStyle = EditorialStyle.CURIOSITY
+    ) -> PostCopy: ...
 
     @abstractmethod
     async def analyze_transcript(
@@ -91,6 +108,10 @@ class AIProvider(ABC):
         title: str,
         duration_seconds: int,
         segments: list[TranscriptInput],
+        *,
+        clickbait_focus: bool = False,
+        clip_prompt: str = "",
+        editorial_style: EditorialStyle = EditorialStyle.CURIOSITY,
     ) -> TranscriptAnalysis: ...
 
     @abstractmethod

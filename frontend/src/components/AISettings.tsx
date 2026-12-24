@@ -20,7 +20,10 @@ export function AISettings() {
           method: "PUT", headers: { "X-Media-Hub": "settings" }, body: JSON.stringify({ provider }),
         }),
     onMutate: () => cache.cancelQueries({ queryKey: ["ai-status"] }),
-    onSuccess: data => cache.setQueryData(["ai-status"], data),
+    onSuccess: (data, action) => {
+      cache.setQueryData(["ai-status"], data)
+      if (action !== "check") cache.removeQueries({ queryKey: ["subtitle-grammar"] })
+    },
   })
   const current = status.data
   const active = action.isPending && action.variables !== "check" ? action.variables : current?.provider

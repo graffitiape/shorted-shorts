@@ -7,6 +7,8 @@ import { api } from "../../api/client"
 import { postAction } from "../../api/posts"
 import { cn, formatTimestamp } from "../../lib/utils"
 import type { Candidate, Clip, Video } from "../../types"
+import { EditorialStyleSelect } from "../EditorialStyleSelect"
+import { defaultEditorialStyle, type EditorialStyle } from "../../lib/editorialStyle"
 import { InlineNotice } from "../InlineNotice"
 import { Button } from "../ui/Button"
 import { Card } from "../ui/Card"
@@ -21,6 +23,7 @@ type Mode = typeof modes[number]["id"]
 
 export function PostComposer({ video, clip }: { video: string | null; clip: string | null }) {
   const navigate = useNavigate()
+  const [style, setStyle] = useState<EditorialStyle>(defaultEditorialStyle)
   const cache = useQueryClient()
   const [mode, setMode] = useState<Mode>(clip ? "clip" : video ? "video" : "text")
   const [videoId, setVideoId] = useState(video ?? "")
@@ -45,7 +48,7 @@ export function PostComposer({ video, clip }: { video: string | null; clip: stri
   const create = useMutation({
     mutationFn: (manual: boolean) => postAction("", {
       prompt: url ? prompt.replace(url, "").trim() : prompt,
-      url, manual, page_count: count,
+      url, manual, page_count: count, editorial_style: style,
       ...(mode === "clip" && { clip_id: clipId }),
       ...(mode === "video" && { video_id: videoId, start_ms: Math.round(start * 1000), end_ms: Math.round(end * 1000) }),
     }),
@@ -109,6 +112,7 @@ export function PostComposer({ video, clip }: { video: string | null; clip: stri
             value={prompt} onChange={event => setPrompt(event.target.value)} />
         </label>
         {url && <p className="break-all text-xs text-slate-500">Article · {url}</p>}
+        <EditorialStyleSelect value={style} onChange={setStyle} />
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-sm font-semibold">
             Pages

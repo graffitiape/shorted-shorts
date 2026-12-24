@@ -45,3 +45,17 @@
   }
 }
 
+/* Offset the thumbs by their own width so both edges stay draggable on short cuts. */
+.trim-handle {
+  @apply pointer-events-none absolute m-0 h-10 appearance-none bg-transparent;
+  width: calc(100% - 20px);
+}
+.trim-handle::-webkit-slider-thumb {
+  @apply pointer-events-auto h-8 w-5 cursor-ew-resize touch-none appearance-none rounded-md border-2 border-white bg-coral shadow;
+}
+.trim-handle::-moz-range-thumb {
+  @apply pointer-events-auto box-border h-8 w-5 cursor-ew-resize touch-none rounded-md border-2 border-white bg-coral shadow;
+}
+.trim-handle:focus-visible {
+  @apply rounded-lg outline outline-2 outline-offset-2 outline-ink;
+}

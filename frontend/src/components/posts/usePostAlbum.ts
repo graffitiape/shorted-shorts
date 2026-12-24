@@ -7,10 +7,10 @@ function recover(post: Post, key: string) {
   try {
     const draft = JSON.parse(sessionStorage.getItem(key) ?? "null")
     if (draft?.revision === post.revision) {
-      if (draft.album?.pages?.length) return draft.album as Album
+      if (draft.album?.pages?.length) return { ...post.album, ...draft.album } as Album
       if (draft.design) {
         const { caption, format, ...fields } = draft.design
-        return { caption, format, pages: [{ ...post.album.pages[0], ...fields }] } as Album
+        return { ...post.album, caption, format, pages: [{ ...post.album.pages[0], ...fields }] } as Album
       }
     }
   } catch { /* Storage is optional. */ }
@@ -30,11 +30,12 @@ export function usePostAlbum(initial: Post) {
     ? !item.headline.trim() || item.headline.split("\n").length > 12
     : !item.body.trim())
   const design: Design = {
-    ...page, caption: album.caption, format: album.format, page_number: index + 1, page_count: album.pages.length,
+    ...page, subtitles: album.subtitles, trim: album.trim, caption: album.caption, format: album.format, page_number: index + 1, page_count: album.pages.length,
   }
 
-  function update({ caption, format, ...values }: Partial<Page & Pick<Album, "caption" | "format">>) {
+  function update({ caption, format, trim, subtitles, ...values }: Partial<Page & Omit<Album, "pages">>) {
     setAlbum(current => ({
+      ...current, subtitles: subtitles ?? current.subtitles, trim: trim === undefined ? current.trim : trim,
       caption: caption ?? current.caption, format: format ?? current.format,
       pages: current.pages.map((item, i) => i === index ? { ...item, ...values } : item),
     }))

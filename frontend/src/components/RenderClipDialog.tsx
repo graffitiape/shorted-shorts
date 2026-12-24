@@ -9,6 +9,8 @@ import { clipRangeError, secondsToMilliseconds, segmentsInRange, type ClipRange 
 import type { Candidate, Clip, TranscriptSegment } from "../types"
 import { ClipVideoPreview } from "./ClipVideoPreview"
 import { InlineNotice } from "./InlineNotice"
+import { useSubtitleGrammar } from "./useSubtitleGrammar"
+import { SubtitleProofread } from "./SubtitleProofread"
 import { TranscriptRangePicker } from "./TranscriptRangePicker"
 import { Button } from "./ui/Button"
 
@@ -35,6 +37,8 @@ export function RenderClipDialog({ candidate, segments, initial, onClose, onRend
   const [logo, setLogo] = useState(true)
   const range = { startMs: secondsToMilliseconds(start), endMs: secondsToMilliseconds(end) }
   const selected = segmentsInRange(segments, range)
+  const grammar = useSubtitleGrammar(selected, textEdits,
+    changes => setTextEdits(current => ({ ...current, ...changes })), subtitles && !clipRangeError(range))
   const corrections = selectedSubtitleEdits(selected, textEdits)
   const previewError = clipRangeError(range) ?? (subtitles ? subtitleEditError(selected, textEdits) : null)
   const validationError = clipRangeError(range) ?? subtitleEditError(selected, textEdits) ?? (!title.trim() ? "Give this clip a title." : null)
@@ -77,9 +81,9 @@ export function RenderClipDialog({ candidate, segments, initial, onClose, onRend
 
   return createPortal(
     <dialog ref={dialogRef} aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={(event) => { event.preventDefault(); if (!render.isPending) onClose() }} className="m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-6xl overflow-hidden rounded-2xl border border-slate-200 bg-paper p-0 text-ink shadow-2xl backdrop:bg-ink/50 backdrop:backdrop-blur-sm sm:w-[calc(100%-3rem)]">
-      <form onKeyDown={(event) => { if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault() }} onSubmit={(event) => { event.preventDefault(); if (!validationError && !render.isPending) render.mutate() }} className="flex max-h-[92dvh] flex-col">
+      <form onKeyDown={(event) => { if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault() }} onSubmit={(event) => { event.preventDefault(); if (!validationError && !render.isPending && !grammar.busy) render.mutate() }} className="flex max-h-[92dvh] flex-col">
         <header className="flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4 sm:px-6">
-          <div><h2 id={titleId} className="text-xl font-semibold">Review & render clip</h2><p id={descriptionId} className="mt-1 text-sm text-slate-500">Trim by subtitle or time, then fix any mistakes in the included text.</p></div>
+          <div><h2 id={titleId} className="text-xl font-semibold">Review & render clip</h2><p id={descriptionId} className="mt-1 text-sm text-slate-500">Trim by subtitle or time. Grammar is checked automatically for the selected lines.</p></div>
           <Button type="button" variant="ghost" size="icon" aria-label="Close clip editor" disabled={render.isPending} onClick={onClose}><X className="size-5" /></Button>
         </header>
         <div className="min-h-0 overflow-y-auto p-4 sm:p-6">
@@ -95,11 +99,16 @@ export function RenderClipDialog({ candidate, segments, initial, onClose, onRend
             <div className="min-w-0 lg:col-start-2 lg:row-span-3 lg:row-start-1">
               <h3 className="text-sm font-semibold">Select & edit subtitles</h3>
               <p className="mb-3 mt-1 text-xs leading-5 text-slate-500">Edit the text in any included line. Corrections apply to this clip; the original transcript stays available.</p>
-              <div className="overflow-hidden rounded-xl border"><TranscriptRangePicker compact segments={segments} range={range} onChange={changeRange} disabled={render.isPending} textEdits={textEdits} onTextChange={(id, text) => { setTextEdits((current) => ({ ...current, [id]: text })); render.reset() }} /></div>
-              {selected.length > 0 && <div className="mt-4 rounded-xl bg-slate-50 p-3"><p className="eyebrow">Subtitle preview</p><p className="mt-2 max-h-28 overflow-y-auto text-sm leading-6 text-slate-600">{selected.map((segment) => textEdits[segment.id] ?? segment.text).join(" ")}</p></div>}
+              <div className="mb-3">
+                <SubtitleProofread automatic={grammar} disabled={!!previewError}
+                  lines={selected.map(({ id, text }) => ({ id, text: textEdits[id] ?? text }))}
+                  onApply={changes => { setTextEdits(current => ({ ...current, ...changes })); render.reset() }} />
+              </div>
+              <div className="overflow-hidden rounded-xl border"><TranscriptRangePicker compact checking={grammar.busy} segments={segments} range={range} onChange={changeRange} disabled={render.isPending} textEdits={textEdits} onTextChange={(id, text) => { setTextEdits((current) => ({ ...current, [id]: text })); render.reset() }} /></div>
+              {!grammar.busy && selected.length > 0 && <div className="mt-4 rounded-xl bg-slate-50 p-3"><p className="eyebrow">Subtitle preview</p><p className="mt-2 max-h-28 overflow-y-auto text-sm leading-6 text-slate-600">{selected.map((segment) => textEdits[segment.id] ?? segment.text).join(" ")}</p></div>}
             </div>
             <div className="min-w-0 lg:col-start-1 lg:row-start-2">
-              <ClipVideoPreview key={previewBody} candidateId={candidate.id} body={previewBody} disabled={render.isPending} ready={!previewError} />
+              <ClipVideoPreview key={previewBody} candidateId={candidate.id} body={previewBody} disabled={render.isPending} ready={!previewError && !grammar.busy} />
             </div>
             <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-3">
               <label className="block text-xs font-medium text-slate-500">Clip title<input className="field mt-1" maxLength={300} value={title} onChange={(event) => { setTitle(event.target.value); render.reset() }} /></label>
@@ -114,7 +123,7 @@ export function RenderClipDialog({ candidate, segments, initial, onClose, onRend
         <footer className="shrink-0 space-y-3 border-t bg-white px-5 py-4 sm:px-6">
           {validationError && <p role="status" className="text-sm text-red-600">{validationError}</p>}
           {render.error && <InlineNotice tone="error" message={render.error.message} />}
-          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-500">Your edits are applied when you start rendering.</p><div className="flex gap-2"><Button type="button" variant="secondary" disabled={render.isPending} onClick={onClose}>Cancel</Button><Button type="submit" disabled={!!validationError || render.isPending}><Clapperboard className="size-4" /> {render.isPending ? "Queueing…" : "Start rendering"}</Button></div></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-500">Your edits are applied when you start rendering.</p><div className="flex gap-2"><Button type="button" variant="secondary" disabled={render.isPending} onClick={onClose}>Cancel</Button><Button type="submit" disabled={!!validationError || render.isPending || grammar.busy}><Clapperboard className="size-4" /> {render.isPending ? "Queueing…" : "Start rendering"}</Button></div></div>
         </footer>
       </form>
     </dialog>,

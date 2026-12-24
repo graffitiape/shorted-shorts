@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, Clapperboard, FileText, RefreshCw, Sparkles, Trash2, Video as VideoIcon } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { ArrowLeft, Clapperboard, FileText, Sparkles, Trash2, Video as VideoIcon } from "lucide-react"
 import { useMemo } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 
 import { api } from "../api/client"
+import { AnalysisControls } from "../components/AnalysisControls"
 import { CandidateCard } from "../components/CandidateCard"
 import { DeleteVideoDialog } from "../components/DeleteVideoDialog"
 import { EmptyState } from "../components/EmptyState"
@@ -24,13 +25,11 @@ const activeStatuses = new Set(["pending", "fetching_metadata", "retrieving_tran
 export function VideoDetailPage() {
   const { videoId = "" } = useParams()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const video = useQuery({ queryKey: ["video", videoId], queryFn: () => api<Video>(`/videos/${videoId}`), refetchInterval: (query) => activeStatuses.has(query.state.data?.status ?? "") ? 2500 : false })
   const transcript = useQuery({ queryKey: ["transcript", videoId], queryFn: () => api<TranscriptSegment[]>(`/videos/${videoId}/transcript`), refetchInterval: activeStatuses.has(video.data?.status ?? "") ? 3000 : false })
   const segments = useMemo(() => prepareTranscript(transcript.data ?? []), [transcript.data])
-  const candidates = useQuery({ queryKey: ["candidates", videoId], queryFn: () => api<Candidate[]>(`/videos/${videoId}/candidates`), refetchInterval: activeStatuses.has(video.data?.status ?? "") ? 3000 : false })
+  const candidates = useQuery({ queryKey: ["candidates", videoId, video.data?.status], queryFn: () => api<Candidate[]>(`/videos/${videoId}/candidates`), refetchInterval: activeStatuses.has(video.data?.status ?? "") ? 3000 : false })
   const clips = useQuery({ queryKey: ["clips"], queryFn: () => api<Clip[]>("/clips"), refetchInterval: 3000 })
-  const analyze = useMutation({ mutationFn: () => api(`/videos/${videoId}/analyze`, { method: "POST" }), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["video", videoId] }); queryClient.invalidateQueries({ queryKey: ["candidates", videoId] }) } })
   if (video.isLoading) return <div className="p-10 text-sm text-slate-500">Loading video…</div>
   if (!video.data) return <div className="p-10"><InlineNotice tone="error" message={video.error?.message ?? "Video not found."} /></div>
   const item = video.data
@@ -46,7 +45,11 @@ export function VideoDetailPage() {
       </Card>
       {item.error_message && <div className="mt-5"><InlineNotice tone={item.status === "failed" ? "error" : "info"} message={item.error_message} /></div>}
       <Tabs defaultValue="suggested" className="mt-7">
-        <div className="flex flex-wrap items-center justify-between gap-3"><TabsList><TabsTrigger value="suggested">Suggested Clips</TabsTrigger><TabsTrigger value="transcript">Transcript</TabsTrigger><TabsTrigger value="generated">Generated Clips</TabsTrigger></TabsList>{transcript.data?.length ? <Button variant="secondary" size="sm" onClick={() => analyze.mutate()} disabled={analyze.isPending}><RefreshCw className="size-3.5" /> Analyze again</Button> : null}</div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><TabsList><TabsTrigger value="suggested">Suggested Clips</TabsTrigger><TabsTrigger value="transcript">Transcript</TabsTrigger><TabsTrigger value="generated">Generated Clips</TabsTrigger></TabsList>
+          {transcript.data?.length ? (
+            <AnalysisControls key={item.id + item.clickbait_focus + item.editorial_style + item.clip_prompt} video={item} busy={activeStatuses.has(item.status)} />
+          ) : null}
+        </div>
         <TabsContent value="suggested"><div className="grid gap-4 xl:grid-cols-2">{candidates.data?.map((candidate) => <CandidateCard key={candidate.id} candidate={candidate} segments={segments} />)}</div>{!candidates.data?.length && <Card><EmptyState icon={Sparkles} title={activeStatuses.has(item.status) ? "Analysis in progress" : "No suggestions yet"} description={activeStatuses.has(item.status) ? "Reviewing the timestamped transcript. This page will update automatically." : "You can retry analysis or create a manual candidate from the transcript."} /></Card>}</TabsContent>
         <TabsContent value="transcript">{transcript.data?.length ? <TranscriptPanel videoId={videoId} segments={segments} /> : <Card><EmptyState icon={FileText} title="Transcript not ready" description="Captions are being retrieved, or the video is being transcribed locally." /></Card>}</TabsContent>
         <TabsContent value="generated"><Card className="overflow-hidden">{videoClips.map((clip) => <GeneratedClipRow key={clip.id} clip={clip} />)}{!videoClips.length && <EmptyState icon={Clapperboard} title="No generated clips" description="Review a candidate and queue a render. Progress survives browser refreshes." />}</Card></TabsContent>

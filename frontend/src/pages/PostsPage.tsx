@@ -48,7 +48,7 @@ export function PostsPage() {
                 <img loading="lazy" alt="" src={postImage(post, true)} className="aspect-[4/5] w-full bg-slate-100 object-contain" />}
               <Link to={`/posts/${post.id}`} className="block p-4 after:absolute after:inset-0 after:z-10">
                 <div className="eyebrow flex items-center justify-between">
-                  {post.video_panel ? "Short" : post.source.kind}{post.album.pages.length > 1 && ` · ${post.album.pages.length} pages`}
+                  {post.source.kind === "clip" ? "Short" : post.source.kind}{post.album.pages.length > 1 && ` · ${post.album.pages.length} pages`}
                   <ArrowUpRight className="size-4" />
                 </div>
                 <p className="mt-2 line-clamp-2 break-words text-sm font-semibold">{post.design.headline}</p>

@@ -113,7 +113,7 @@ async def fetch_metadata(canonical_url: str, max_duration_minutes: int) -> Video
     if duration <= 0:
         raise YouTubeError("YouTube did not provide a valid video duration.")
     if duration > max_duration_minutes * 60:
-        raise VideoTooLong("This video exceeds the configured duration limit.")
+        raise VideoTooLong(f"This video exceeds the {max_duration_minutes}-minute source limit.")
     return VideoMetadata(
         video_id=str(info.get("id") or normalize_youtube_url(canonical_url)[0]),
         canonical_url=canonical_url,

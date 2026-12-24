@@ -37,6 +37,7 @@ def test_backfill_uses_existing_clip_post_and_respects_deletion(client, db, tmp_
     assert client.get("/api/v1/clips/short").json()["post_id"] == original.id
     post, = client.get(URL).json()
     assert post["design"]["caption"] == "Keep me"
+    assert post["album"]["editorial_style"] == "curiosity"
     assert client.delete(f"{URL}/{original.id}?revision={original.revision}", headers=HEADERS).status_code == 204
     assert db.get(ClipPost, clip.id).post_id is None
     clip_posts.backfill_clip_posts()
@@ -61,6 +62,7 @@ def test_backfill_fallback_and_manual_edits_survive_restart(client, db, tmp_path
     path = tmp_path / "short.mp4"
     path.touch()
     clip = short(db, path)
+    clip.video.editorial_style = "human"
     clip.title, clip.caption = "a" * 300, ""
     db.commit()
 
@@ -78,6 +80,7 @@ def test_backfill_fallback_and_manual_edits_survive_restart(client, db, tmp_path
     clip_posts.backfill_clip_posts()
     assert client.get(URL).json() == [saved]
     assert saved["design"]["headline"] == "Edited"
+    assert saved["album"]["editorial_style"] == "human"
     assert client.get(url + "/overlay.png", params={"revision": post["revision"]}).status_code == 409
 
 

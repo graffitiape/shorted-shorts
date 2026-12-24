@@ -10,11 +10,13 @@ from app.ai.base import (
     CarouselCopy,
     ClipDescription,
     PostCopy,
+    SubtitleCorrections,
     TranscriptAnalysis,
     TranscriptInput,
     VideoSummary,
 )
 from app.ai.post_edits import EditPlan, PostEditRequest, PostEdits, TextChange
+from app.editorial import EditorialStyle
 from app.schemas.api import AIStatus
 
 
@@ -27,13 +29,30 @@ class MockAIProvider(AIProvider):
         title: str,
         duration_seconds: int,
         segments: list[TranscriptInput],
+        *,
+        clickbait_focus: bool = False,
+        clip_prompt: str = "",
+        editorial_style: EditorialStyle = EditorialStyle.CURIOSITY,
     ) -> TranscriptAnalysis:
         if not segments:
             return TranscriptAnalysis(candidates=[])
         target = min(self.max_candidates, max(1, min(6, duration_seconds // 30)))
         step = max(1, len(segments) // target)
         candidates: list[AnalyzedCandidate] = []
-        for offset in range(0, len(segments), step):
+        offsets = list(range(0, len(segments), step))
+        # Approximate a strong opening for offline tests without rewriting the source.
+        if clickbait_focus:
+            offsets.sort(key=lambda i: not re.search(r"[?!]", segments[i].text))
+        # Approximate topical relevance for offline tests. Stable ties retain hook order.
+        if clip_prompt:
+            keywords = set(re.findall(r"\w{4,}", clip_prompt.casefold()))
+
+            def matches(offset: int) -> int:
+                text = " ".join(item.text for item in segments[offset : offset + step])
+                return len(keywords.intersection(re.findall(r"\w+", text.casefold())))
+
+            offsets.sort(key=matches, reverse=True)
+        for offset in offsets:
             group = segments[offset : offset + step]
             if not group:
                 continue
@@ -49,7 +68,10 @@ class MockAIProvider(AIProvider):
                 AnalyzedCandidate(
                     start_seconds=start,
                     end_seconds=end,
-                    title=f"{title}: key moment {len(candidates) + 1}",
+                    title=(
+                        excerpt[:100] if clickbait_focus and excerpt.strip()
+                        else f"{title}: key moment {len(candidates) + 1}"
+                    ),
                     summary=excerpt[:180],
                     suggested_caption=excerpt[:220],
                     reason="A clear, self-contained excerpt selected by the offline test provider.",
@@ -59,6 +81,14 @@ class MockAIProvider(AIProvider):
             if len(candidates) >= target:
                 break
         return TranscriptAnalysis(candidates=candidates)
+
+    async def proofread_subtitles(self, lines: list[str]) -> SubtitleCorrections:
+        changes = []
+        for index, line in enumerate(lines):
+            cleaned = re.sub(r"\b(në|me|the|is) \1\b", r"\1", line, flags=re.I)
+            if cleaned != line:
+                changes.append(dict(index=index, text=cleaned))
+        return SubtitleCorrections(changes=changes)
 
     async def edit_post(self, request: PostEditRequest) -> PostEdits:
         # Deterministic stand-in for exercising the review workflow offline.
@@ -87,8 +117,10 @@ class MockAIProvider(AIProvider):
             pages.append(AddedPage(body=" ".join(excerpt)[:420]))
         return PageAdditions(pages=pages)
 
-    async def write_carousel(self, prompt: str, source: str, count: int) -> CarouselCopy:
-        copy = await self.write_post(prompt, source)
+    async def write_carousel(
+        self, prompt: str, source: str, count: int, *, editorial_style: EditorialStyle = EditorialStyle.CURIOSITY
+    ) -> CarouselCopy:
+        copy = await self.write_post(prompt, source, editorial_style=editorial_style)
         words = (source or prompt).split()
         followups = []
         for i in range(count - 1):
@@ -96,7 +128,9 @@ class MockAIProvider(AIProvider):
             followups.append(AddedPage(body=" ".join(excerpt)[:420]))
         return CarouselCopy(headline=copy.headline, caption=copy.caption, followups=followups)
 
-    async def write_post(self, prompt: str, source: str) -> PostCopy:
+    async def write_post(
+        self, prompt: str, source: str, *, editorial_style: EditorialStyle = EditorialStyle.CURIOSITY
+    ) -> PostCopy:
         text = source.strip() or prompt.strip()
         return PostCopy(headline=text.splitlines()[0][:100], caption=text[:1800])
 

@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.services.subtitles import clean_subtitle
 from app.services.youtube import VideoMetadata, download_audio
 
 
@@ -41,9 +42,13 @@ def _timestamp_ms(value: str) -> int:
 def normalize_segments(items: list[dict]) -> list[NormalizedSegment]:
     normalized: list[NormalizedSegment] = []
     for item in sorted(items, key=lambda entry: (float(entry["start"]), float(entry["end"]))):
-        text = " ".join(str(item.get("text", "")).split()).strip()
+        raw = str(item.get("text", ""))
+        text = clean_subtitle(raw)
         start_ms = max(0, round(float(item["start"]) * 1000))
         end_ms = max(start_ms + 1, round(float(item["end"]) * 1000))
+        # Keep a gap for a removed sound even when rolling captions overlap it.
+        if not text and raw.strip() and normalized and normalized[-1].start_ms < start_ms:
+            normalized[-1].end_ms = min(normalized[-1].end_ms, start_ms)
         if text:
             normalized.append(
                 NormalizedSegment(

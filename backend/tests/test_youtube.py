@@ -1,5 +1,6 @@
 import pytest
 
+from app.settings import Settings
 from app.services.youtube import (
     UnsupportedYouTubeUrl,
     VideoTooLong,
@@ -45,6 +46,18 @@ def test_normalizes_supported_youtube_urls(url: str) -> None:
 def test_rejects_arbitrary_urls(url: str) -> None:
     with pytest.raises(UnsupportedYouTubeUrl):
         normalize_youtube_url(url)
+
+
+async def test_two_hour_source_boundary(monkeypatch):
+    limit = Settings.model_fields["max_video_duration_minutes"].default
+    assert limit == 120
+    url = "https://youtu.be/dQw4w9WgXcQ"
+    info = {"id": "dQw4w9WgXcQ", "duration": 7200}
+    monkeypatch.setattr("app.services.youtube._extract_info", lambda _url: info)
+    assert (await fetch_metadata(url, limit)).duration_seconds == 7200
+    info["duration"] += 1
+    with pytest.raises(VideoTooLong):
+        await fetch_metadata(url, limit)
 
 
 @pytest.mark.asyncio

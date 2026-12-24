@@ -13,12 +13,13 @@ type Props = {
   range: ClipRange
   onChange: (range: ClipRange) => void
   compact?: boolean
+  checking?: boolean
   disabled?: boolean
   textEdits?: SubtitleEdits
   onTextChange?: (id: string, text: string) => void
 }
 
-export function TranscriptRangePicker({ segments, range, onChange, compact = false, disabled = false, textEdits, onTextChange }: Props) {
+export function TranscriptRangePicker({ segments, range, onChange, compact = false, checking = false, disabled = false, textEdits, onTextChange }: Props) {
   const [search, setSearch] = useState("")
   const descriptionId = useId()
   const listRef = useRef<HTMLDivElement>(null)
@@ -26,7 +27,7 @@ export function TranscriptRangePicker({ segments, range, onChange, compact = fal
   const selected = useMemo(() => segmentsInRange(segments, range), [segments, range.startMs, range.endMs])
   const firstSelectedId = selected[0]?.id
   const selectedIds = new Set(selected.map((segment) => segment.id))
-  const filtered = useMemo(() => segments.filter((segment) => segment.text.toLowerCase().includes(search.trim().toLowerCase())), [segments, search])
+  const filtered = useMemo(() => segments.filter(segment => (textEdits?.[segment.id] ?? segment.text).toLowerCase().includes(search.trim().toLowerCase())), [segments, search, textEdits])
   const hiddenCount = selected.length - filtered.filter((segment) => selectedIds.has(segment.id)).length
 
   useEffect(() => {
@@ -66,6 +67,7 @@ export function TranscriptRangePicker({ segments, range, onChange, compact = fal
             interior={selectedIds.has(segment.id) && segment.id !== selected[0]?.id && segment.id !== selected.at(-1)?.id}
             disabled={disabled}
             descriptionId={descriptionId}
+            checking={checking && textEdits?.[segment.id] == null}
             editedText={textEdits?.[segment.id]}
             onTextChange={onTextChange ? (text) => onTextChange(segment.id, text) : undefined}
             onToggle={() => onChange(toggleTranscriptSegment(segments, range, segment.id))}

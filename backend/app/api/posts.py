@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import asdict
 from datetime import date
 from io import BytesIO
 import json
@@ -19,11 +20,14 @@ from app.ai.factory import get_ai_provider
 from app.ai.post_edits import EditPlan, PostEditRequest
 from app.api.utils import api_error, validate_clip_range
 from app.db.session import SessionLocal, get_db
+from app.editorial import EditorialStyle
 from app.models import Clip, Post, PostImage, Video
 from app.services.clip_posts import clip_source, link_clip
-from app.services.carousel import Album, export_album, load_album, photo, store_album
+from app.services.carousel import Album, export_album, load_album, photo, store_album, validate_trim
 from app.services.articles import ArticleError, read_article
-from app.services.post_rendering import Design, Page, artwork, frame, jpeg, layout, prepare_image, render_movie
+from app.services.post_rendering import Design, Page, artwork, frame, jpeg, layout, prepare_image, preview_excerpt, render_movie
+from app.services.post_subtitles import post_cues
+from app.services.subtitles import clip_cues, shift_segments_for_clip
 from app.services.rendering import ensure_source_video
 from app.services.youtube import YouTubeError
 from app.settings import get_settings
@@ -43,6 +47,7 @@ render_lock = asyncio.Lock()
 
 class Compose(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    editorial_style: EditorialStyle = EditorialStyle.CURIOSITY
     prompt: str = Field(default="", max_length=20000)
     url: str = Field(default="", max_length=2048)
     video_id: str | None = None
@@ -66,9 +71,8 @@ def video_input(payload: Compose):
         if not end:
             raise api_error(422, "missing_range", "Select a video excerpt.")
         validate_clip_range(start, end, video, settings)
-        edits = json.loads(clip.subtitle_edits_json or "{}") if clip else {}
-        excerpt = " ".join(edits.get(row.id, row.text) for row in video.transcript_segments
-                           if row.end_ms > start and row.start_ms < end).strip()
+        cues = clip_cues(video.transcript_segments, start, end, clip.subtitle_edits_json if clip else None)
+        excerpt = " ".join(cue.text for cue in cues)
         if not excerpt and not payload.manual:
             raise api_error(422, "no_transcript", "No transcript in this range. Choose another excerpt or write manually.")
         source = clip_source(clip, video) if clip else dict(
@@ -97,9 +101,13 @@ def serialize(post: Post):
     album = load_album(post)
     design = album.design_at(0)
     result = dict(id=post.id, revision=post.revision, design=design, album=album, source=post.source)
-    if post.source.get("clip_id"):
+    if post.source["kind"] in ("clip", "video"):
         height, top, split = layout(design)
         result["video_panel"] = dict(height=height, top=top, bottom=split)
+    else:
+        # Preserve the existing response shape for still posts.
+        result["album"] = album.model_dump(mode="json", exclude={"trim", "subtitles"})
+        result["design"] = design.model_dump(mode="json", exclude={"trim", "subtitles"})
     return result
 
 
@@ -159,12 +167,17 @@ async def create_post(payload: Compose):
             provider = get_ai_provider(settings)
             if payload.page_count > 1:
                 carousel = await asyncio.wait_for(
-                    provider.write_carousel(payload.prompt, material, payload.page_count), timeout=180
+                    provider.write_carousel(
+                        payload.prompt, material, payload.page_count, editorial_style=payload.editorial_style
+                    ),
+                    timeout=180,
                 )
                 headline, caption = carousel.headline, carousel.caption
                 followups = [page.body for page in carousel.followups]
             else:
-                copy = await asyncio.wait_for(provider.write_post(payload.prompt, material), timeout=150)
+                copy = await asyncio.wait_for(
+                    provider.write_post(payload.prompt, material, editorial_style=payload.editorial_style), timeout=150
+                )
                 headline, caption = copy.headline, copy.caption
         except Exception as exc:
             raise api_error(503, "generation_failed", "Could not generate copy. Check your AI connection in Settings or write manually.") from exc
@@ -183,7 +196,7 @@ async def create_post(payload: Compose):
     cover = Page(headline=" ".join(headline.split()), **common, show_image=bool(image),
                  image_key="original" if image else None, frame_seconds=source.get("frame_seconds"))
     pages = [cover] + [Page(body=body, credit="", stamp=None, show_image=False) for body in followups]
-    design = Album(caption=caption, format="portrait", pages=pages)
+    design = Album(editorial_style=payload.editorial_style, caption=caption, format="portrait", pages=pages)
     with SessionLocal() as db:
         post = Post(source={**source, "has_image": bool(image)}, design=design.model_dump(mode="json"), image=image)
         db.add(post)
@@ -257,6 +270,10 @@ def save_post(post_id: str, revision: str, design: Album | Design, db: Session =
         # Single-page clients may edit a cover without deleting any later pages.
         album = load_album(post)
         album.caption, album.format = design.caption, design.format
+        if "subtitles" in design.model_fields_set:
+            album.subtitles = design.subtitles
+        if "trim" in design.model_fields_set:
+            album.trim = design.trim
         album.pages[0] = Page.model_validate({**album.pages[0].model_dump(), **design.model_dump(exclude_unset=True)})
     else:
         album = design
@@ -336,16 +353,34 @@ def preview(post_id: str, design: Design, db: Session = Depends(get_db)):
     return draw_post(db, lookup(db, post_id), design, True)
 
 
+@router.post("/{post_id}/overlay.png")
+def preview_overlay(post_id: str, design: Design, db: Session = Depends(get_db)):
+    if lookup(db, post_id).source["kind"] not in ("clip", "video") or design.page_number != 1:
+        raise api_error(422, "no_video", "Select a video cover.")
+    return overlay_image(design)
+
+
 @router.get("/{post_id}/overlay.png")
 def clip_overlay(post_id: str, revision: str, db: Session = Depends(get_db)):
     post = lookup(db, post_id)
-    if post.revision != revision or not post.source.get("clip_id"):
+    if post.revision != revision or post.source["kind"] not in ("clip", "video"):
         raise api_error(409, "post_changed", "Refresh the post to load this clip.")
-    layer = artwork(load_album(post).design_at(0), overlay=True)
+    return overlay_image(load_album(post).design_at(0))
+
+
+def overlay_image(design: Design):
+    try:
+        layer = artwork(design, overlay=True)
+    except ValueError as exc:
+        raise api_error(422, "layout", str(exc)) from exc
     layer.thumbnail((540, 960))
     buffer = BytesIO()
     layer.save(buffer, "PNG")
-    return Response(buffer.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+    height, top, split = layout(design)
+    return Response(buffer.getvalue(), media_type="image/png", headers={
+        "Cache-Control": "no-store",
+        "X-Video-Panel": json.dumps(dict(height=height, top=top, bottom=split)),
+    })
 
 
 @router.get("/{post_id}/image")
@@ -367,20 +402,59 @@ def download_carousel(post_id: str, revision: str, db: Session = Depends(get_db)
                     headers={"Content-Disposition": 'attachment; filename="demokracia-sot.zip"'})
 
 
+@router.get("/{post_id}/subtitles")
+def subtitles(post_id: str, db: Session = Depends(get_db)):
+    source = lookup(db, post_id).source
+    clip = db.get(Clip, source["clip_id"]) if source.get("clip_id") else None
+    saved = json.loads(clip.subtitle_edits_json or "{}") if clip else {}
+    edited = saved.get("sentence_edits", saved)
+    # Wrapped lines inherit the original cue's correction (id, id:1, ...).
+    return [{**asdict(cue), "clip_edited": cue.id.partition(":")[0] in edited}
+            for cue in post_cues(db, source)]
+
+
+@router.post("/{post_id}/excerpt")
+async def excerpt_preview(post_id: str):
+    with SessionLocal() as db:
+        source = lookup(db, post_id).source
+    if source["kind"] != "video":
+        raise api_error(422, "no_excerpt", "Choose a source video excerpt.")
+    try:
+        async with render_lock:
+            path, start, duration = await footage(source)
+            with TemporaryDirectory(dir=settings.media_root / "temp", prefix="excerpt-") as temp:
+                result = await asyncio.to_thread(preview_excerpt, path, start, duration, Path(temp))
+                content = await asyncio.to_thread(result.read_bytes)
+        return Response(content, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+    except (YouTubeError, OSError, subprocess.SubprocessError) as exc:
+        raise api_error(503, "excerpt_failed", "Could not prepare the video preview. Check the source.") from exc
+
+
 @router.post("/{post_id}/movie")
 async def movie(post_id: str, design: Design):
     if design.page_number != 1:
         raise api_error(422, "text_page", "Only the cover can include video.")
     with SessionLocal() as db:
-        source = lookup(db, post_id).source
+        post = lookup(db, post_id)
+        source = post.source
+        album = load_album(post)
+        trim = design.trim if "trim" in design.model_fields_set else album.trim
+        if "subtitles" not in design.model_fields_set:
+            design.subtitles = album.subtitles
+        cues = post_cues(db, source, design.subtitles.edits) if design.subtitles.enabled else []
     if source["kind"] not in ("video", "clip"):
         raise api_error(422, "no_video", "This post has no footage.")
+    validate_trim(source, trim)
     temp = TemporaryDirectory(dir=settings.media_root / "temp", prefix="post-")
     try:
         async with render_lock:
             path, start, duration = await footage(source)
+            if trim:
+                cues = shift_segments_for_clip(cues, trim.start_ms, trim.end_ms)
+                start += trim.start_ms / 1000
+                duration = (trim.end_ms - trim.start_ms) / 1000
             result = await asyncio.to_thread(render_movie, path, start, duration, design, Path(temp.name),
-                                             trim_padding=source.get("trim_padding", False))
+                                             subtitles=cues, trim_padding=source.get("trim_padding", False))
         return FileResponse(result, media_type="video/mp4", filename="post.mp4",
                             background=BackgroundTask(temp.cleanup))
     except HTTPException:

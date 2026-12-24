@@ -1,3 +1,4 @@
+import type { EditorialStyle } from "../lib/editorialStyle"
 import { api } from "./client"
 
 export type Page = {
@@ -12,13 +13,26 @@ export type Page = {
   show_image: boolean
 }
 
+export type VideoTrim = { start_ms: number; end_ms: number }
+
+export type SubtitleCue = { clip_edited?: boolean; id: string; text: string; start_ms: number; end_ms: number }
+export type PostSubtitles = {
+  enabled: boolean
+  edits: Record<string, string>
+  position?: number
+  background_opacity?: number
+}
+
 export type Album = {
+  subtitles?: PostSubtitles
+  editorial_style: EditorialStyle
+  trim: VideoTrim | null
   caption: string
   format: "square" | "portrait" | "reel"
   pages: Page[]
 }
 
-export type Design = Page & Omit<Album, "pages"> & { page_number: number; page_count: number }
+export type Design = Page & Omit<Album, "pages" | "editorial_style"> & { page_number: number; page_count: number }
 
 export type Post = {
   album: Album
@@ -49,6 +63,11 @@ export function postAction(path: string, body: object, method = "POST") {
 
 export function postPath(post: Post, suffix = "") {
   return `/${post.id}${suffix}?revision=${post.revision}`
+}
+
+// Playback settings do not change the still cover or transparent branding.
+export function artworkKey(design: Design) {
+  return JSON.stringify({ ...design, caption: "", trim: null, subtitles: undefined })
 }
 
 export function postImage(post: Post, thumbnail = false, index = 0) {

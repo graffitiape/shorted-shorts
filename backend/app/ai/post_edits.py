@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.editorial import EditorialStyle
+
 
 class DraftText(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -12,6 +14,7 @@ class DraftText(BaseModel):
 
 class PostEditRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    editorial_style: EditorialStyle = EditorialStyle.CURIOSITY
     prompt: str = Field(min_length=1, max_length=4000)
     scope: Literal["post", "page", "caption"]
     page: int = Field(ge=1, le=20)

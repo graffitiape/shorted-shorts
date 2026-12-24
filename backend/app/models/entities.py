@@ -7,6 +7,7 @@ from sqlalchemy import JSON, LargeBinary, Boolean, DateTime, Float, ForeignKey, 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.editorial import EditorialStyle
 
 
 def uuid_string() -> str:
@@ -36,6 +37,11 @@ class Video(TimestampMixin, Base):
     duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(40), default="pending", index=True)
     transcript_source: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    editorial_style: Mapped[str] = mapped_column(
+        String(24), default=EditorialStyle.CURIOSITY, server_default=EditorialStyle.CURIOSITY
+    )
+    clip_prompt: Mapped[str] = mapped_column(Text, default="", server_default="")
+    clickbait_focus: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     rights_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     rights_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -2,15 +2,17 @@ from io import BytesIO
 import json
 import shutil
 import subprocess
+from unittest.mock import patch
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageDraw
 import pytest
 
 from app.ai.codex_provider import CodexProvider
 from app.api import posts
 from app.models import Clip, TranscriptSegment, Video
 from app.services import articles
+from app.services.post_rendering import headline
 from app.settings import get_settings
 
 
@@ -22,6 +24,27 @@ def photo():
     buffer = BytesIO()
     Image.new("RGB", (640, 480), "orange").save(buffer, "PNG")
     return buffer.getvalue()
+
+
+@pytest.mark.parametrize(("text", "count"), [
+    ("Çfarë po mbrojnë protestuesit në Vlorë?", 3),
+    ("Pa shenja\nNë Tiranë\nÇdo ditë\nVendi", 4),
+])
+def test_headline_has_even_baselines_and_centered_ink(text, count):
+    top, bottom = 880, 1312
+    image = Image.new("L", (1080, 1350))
+    draw = ImageDraw.Draw(image)
+    with patch.object(draw, "text", wraps=draw.text) as traced:
+        headline(draw, text, top, bottom, 255)
+
+    rows = traced.call_args_list
+    assert len(rows) == count
+    assert all(row.kwargs.get("anchor") == "ls" for row in rows)
+    baselines = [row.args[0][1] for row in rows]
+    assert len({b - a for a, b in zip(baselines, baselines[1:])}) == 1
+    _, upper, _, lower = image.getbbox()
+    assert top <= upper < lower <= bottom
+    assert abs(upper + lower - top - bottom) <= 2
 
 
 def test_prompt_edit_reopen_image_and_delete(client):

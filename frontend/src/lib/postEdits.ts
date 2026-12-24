@@ -12,7 +12,7 @@ export type TextChange = {
 
 export function editInput(album: Album, index: number, scope: EditScope, prompt: string) {
   return {
-    prompt: prompt.trim(), scope, page: index + 1, caption: album.caption,
+    editorial_style: album.editorial_style, prompt: prompt.trim(), scope, page: index + 1, caption: album.caption,
     pages: album.pages.map(({ headline, body }, i) => ({ headline: i === 0 ? headline : "", body })),
   }
 }

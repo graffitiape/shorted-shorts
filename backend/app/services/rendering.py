@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from app.models import BrandSettings, Clip, TranscriptSegment, Video
-from app.services.subtitles import SubtitleSegment, generate_ass, shift_segments_for_clip
+from app.services.subtitles import clip_cues, generate_ass, readable_segments
 from app.services.youtube import cached_source_video, download_source_video
 from app.settings import Settings
 
@@ -100,18 +99,10 @@ async def render_clip(
     filters = _video_filter(width, height, clip.framing_mode, 30 * scale)
     current = "base"
     if clip.subtitle_enabled:
-        subtitle_edits = json.loads(clip.subtitle_edits_json or "{}")
-        shifted = shift_segments_for_clip(
-            [
-                SubtitleSegment(start_ms=item.start_ms, end_ms=item.end_ms, text=subtitle_edits.get(item.id, item.text))
-                for item in transcript_segments
-            ],
-            clip.start_ms,
-            clip.end_ms,
-        )
+        shifted = clip_cues(transcript_segments, clip.start_ms, clip.end_ms, clip.subtitle_edits_json)
         generate_ass(
             subtitle_path,
-            shifted,
+            readable_segments(shifted),
             brand.subtitle_font_size,
             brand.subtitle_position,
             settings.render_width,
